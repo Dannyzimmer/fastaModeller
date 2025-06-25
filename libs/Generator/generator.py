@@ -1,0 +1,361 @@
+import click
+from libs.DataLoader.data_loader import DataLoader, SeqData, Repeat, Insert, BaseDict
+from typing import List, Iterator, Dict, Tuple
+from abc import abstractmethod
+from dataclasses import dataclass
+import random as rd
+import math
+from collections import Counter
+from itertools import repeat
+
+@dataclass
+class SeqGenParts:
+    base_id: str
+    repeats: List[str]
+    inserts: List[str]
+    nucleotides: List[str]
+    inserts_gaps: Dict[str, int]
+
+SeqGenDict = Dict[str, SeqGenParts]
+
+class DataGen(SeqGenDict):
+    def __init__(self):
+        """Class to store the generated data."""
+        super().__init__()
+
+    def add_seqgen(self, seqgen: SeqGenParts)-> None:
+        """Adds the seqdata to de Data keys by base_id."""
+        self[seqgen.base_id] = seqgen
+
+@dataclass
+class SeqGenReport:
+    base_id: str
+    inserts_counts: Dict[str, int]
+    repeats_counts: Dict[str, int]
+    nuc_proportion: Dict[str, float]
+    sequence_num: int
+    inserts_gaps: Dict[str, int]
+
+ReportDic = Dict[str, SeqGenReport]
+GenResult = List[str]
+
+class DataGenReport(ReportDic):
+    def add_seqreport(self, seqreport: SeqGenReport):
+        self[seqreport.base_id] = seqreport
+
+class Generator:
+    def __init__(self, config_json: str):
+        self.data = DataLoader(config_json).get_data()
+        self.datagen = DataGen()
+        self.repeat_gen = RepeatsGenerator(self)
+        self.insert_gen = InsertsGenerator(self)
+        self.nucleotide_gen = NucleotidesGenerator(self)
+        self.sequence_gen = SequenceGenerator(self)
+
+    def _fill_datagen(self)-> None:
+        for base_id in self.data.keys():
+            gaps = {}
+            inserts = []
+            for ngaps, insert in self.insert_gen.generate(base_id):
+                gaps[insert] = ngaps
+                inserts.append(insert)
+            generation = list(self.insert_gen.generate(base_id))
+            self.datagen.add_seqgen(
+                SeqGenParts(
+                    base_id = base_id,
+                    repeats = self.repeat_gen.generate(base_id),
+                    inserts = [i[1] for i in generation],
+                    nucleotides = self.nucleotide_gen.generate(base_id),
+                    inserts_gaps = {i[1]: i[0] for i in generation}
+                )
+            )
+
+    def _get_datagen_report(self, datagen: DataGen)-> DataGenReport:
+        """Return a DataGenReport object of the current generation."""
+        result = DataGenReport()
+        for key in datagen.keys():
+            seqgen = datagen[key]
+            nuc_count = Counter(''.join(seqgen.nucleotides))
+            nuc_total = nuc_count.total()
+            nuc_prop = {i: round(nuc_count[i]/nuc_total, 2) for i in nuc_count.keys()}
+
+            result.add_seqreport(
+                SeqGenReport(
+                    base_id = key,
+                    inserts_counts = dict(Counter(seqgen.inserts)),
+                    repeats_counts = dict(Counter(seqgen.repeats)),
+                    nuc_proportion = nuc_prop,
+                    sequence_num = len(list(seqgen.nucleotides)),
+                    inserts_gaps = seqgen.inserts_gaps
+                )
+            )
+    
+    def _yield_sequences(self)-> Iterator[str]:
+        self._fill_datagen()
+        for base_id in self.datagen.keys():
+            yield self.sequence_gen.generate(base_id)
+
+    def generate_fasta(self, report = False)-> Tuple[SeqGenReport, GenResult]:
+        """Return a tuple with the DataGenReport and the generated FASTA 
+        as a list of sequences (header\nsequence).
+        :return: Tuple[SeqGenReport, GenResult]
+        """
+        self._fill_datagen()
+        fasta_content = []
+        data_gen_report = DataGenReport()
+        for base_id in self.datagen.keys():
+            report, sequences = self.sequence_gen.generate(base_id)
+            data_gen_report.add_seqreport(report)
+            for i, sequence in enumerate(sequences):
+                seq_count = i + 1
+                id = HeaderTools.generate_seq_id(
+                    base_id = base_id,
+                    seq_count = seq_count,
+                    padding = self.data.id_padding
+                )
+                header = HeaderTools.generate_header(
+                    sequence_id = id,
+                    sequence = sequence
+                )
+                wrapped_seq = HeaderTools.wrap_text(
+                    text = sequence,
+                    width = self.data.seq_wrap
+                )
+                fasta_content.append(f'{header}\n{wrapped_seq}')
+        return (data_gen_report, fasta_content)
+    
+    def get_generated_fasta(self)-> Tuple[List[str], List[str]]:
+        """Return the generated FASTA and the report generation by sequence.
+                Return: (report, fasta_lines)
+        """
+        report, seq = self.generate_fasta()
+        return (ReportMaker.get_report_print(report), seq)
+
+class BaseGenerator:
+    def __init__(self, generator: Generator):
+        self.generator = generator
+
+    @abstractmethod
+    def generate(self, base_id: str)-> List[str]:
+        pass
+
+class RepeatsGenerator(BaseGenerator):
+    def generate(self, base_id: str)-> Iterator[str]:
+        """Yield generated repeat sequences under `base_id`. Applies the
+        likelihood of a repetition per generated sequence.
+        """
+        for rep in self.generator.data[base_id].repeats:
+            for _ in range(self.generator.data[base_id].generate):
+                if rd.random() > rep.likelihood:
+                    continue
+                yield self._generate_single_rep(rep)
+
+    def _generate_single_rep(self, repeat: Repeat)-> str:
+        """Generates a repeat sequence from a Repeat dataclass."""
+        pat = repeat.pattern
+        rmax = repeat.pattern_max_reps
+        rmin = repeat.pattern_min_reps
+        return ''.join([pat for r in range(rd.randint(rmin, rmax))])
+
+class InsertsGenerator(BaseGenerator):
+    def generate(self, base_id: str)-> Iterator[str]:
+        """Yield generated insert sequences under `base_id`."""
+        for ins in self.generator.data[base_id].inserts:
+            for i in range(ins.total):
+                yield self._generate_single_ins(ins, base_id)
+
+    def _split_insert(self, insert: Insert)-> List[str]:
+        """Return a list with the splitted sequences of the insert."""
+        s = insert.sequence
+        n_splits = rd.randint(insert.min_split, insert.max_split)
+        split_at = rd.sample(range(1, len(insert.sequence) - 1), n_splits)
+        ps = sorted(set(split_at))
+        indices = [0] + ps + [len(s)]
+        return [s[i:j] for i, j in zip(indices, indices[1:])]
+    
+    def _mutate_seq(
+            self, sequence: str, mutation_rate: float, proportion: dict)-> str:
+        """Mutates the given sequence following the given proportion at the
+        given mutation rate.
+        """
+        if mutation_rate >= 1:
+            raise ValueError(f"[ERROR]: Mutation rate must be lower than 1 (now is: {mutation_rate})")
+        if mutation_rate == 0:
+            return sequence
+        nuc = [k for k in proportion.keys()]
+        weights = [int(100 - (100 - (w*100))) for w in proportion.values()]
+        mutated_seq = list(sequence)
+        while rd.random() < mutation_rate:
+            mut_index = rd.randint(0, len(sequence) - 1) 
+            mut_nucc = rd.choices(nuc, weights=weights, k=1)[0]
+            mutated_seq[mut_index] = mut_nucc
+        return ''.join(mutated_seq)
+
+    def _generate_single_ins(self, insert: Insert, base_id: str)-> Tuple[int, str]:
+        """Generates the insert sequence from an Insert dataclass. Return a tuple
+        with the number of gaps and the resulting insert sequence.
+        """
+        proportion = self.generator.data.get_proportion(base_id)
+        insert_segments = self._split_insert(insert)
+        ngaps = len(insert_segments) - 1
+        gap_lengths = [math.ceil(rd.normalvariate(insert.ave_gap, insert.sd_gap)) for i in range(ngaps)]
+        nuc = [k for k in proportion.keys()]
+        weights = [int(100 - (100 - (w*100))) for w in proportion.values()]
+        gaps = [''.join(rd.choices(nuc, weights=weights, k=i)) for i in gap_lengths]
+        result = []
+        for i, ins in enumerate(insert_segments):
+            result.append(ins)
+            if i < len(gaps):
+                result.append(gaps[i])
+        sequence = ''.join(result)
+        mutated_seq = self._mutate_seq(sequence, insert.mutation_rate, proportion)
+        return (len(insert_segments) - 1, mutated_seq)
+
+class NucleotidesGenerator(BaseGenerator):
+    def generate(self, base_id: str)-> Iterator[str]:
+        """Yield generated nucleotides sequences under `base_id`."""
+        seqdata = self.generator.data[base_id]
+        for i in range(seqdata.generate):
+            yield self._generate_single_seq(seqdata)
+
+    def _generate_single_seq(self, seqdata: SeqData)-> str:
+        """Generates a nucleotide sequence from a SeqData dataclass."""
+        nuc = [k for k in seqdata.proportion.keys()]
+        weights = [int(100 - (100 - (w*100))) for w in seqdata.proportion.values()]
+        length = rd.randint(seqdata.min_len, seqdata.max_len)
+        return ''.join(rd.choices(nuc, weights=weights, k=length))
+    
+class SequenceGenerator(BaseGenerator):
+    def generate(self, base_id: str)-> Tuple[SeqGenReport, GenResult]:
+        """Return a tuple with the report and the generated final sequences
+        under `base_id`.
+        """
+        seqgen = self.generator.datagen[base_id]
+        return self._generate_sequences(seqgen)
+    
+    def _insert_strs_in_seq(
+            self, insert_this: List[str], into_this: str)-> str:
+        """Insert strings from `insert_this` into the string `into_this` at
+        random positions.
+        """
+        seq_list = list(into_this)
+        seq_idx = range(0, len(seq_list))
+        insert_positions = rd.choices(seq_idx, k = len(insert_this))
+        for i, into_this in zip(insert_positions, insert_this):
+            seq_list.insert(i, into_this)
+        return ''.join(seq_list)
+
+    def _sample_items_on_iterable(self, items: List[str], total: list)-> List:
+        """Sample items in total. Return all the items if total == 1. Return
+        an empty list if items is empty.
+        """
+        item_len = len(items)
+        total_len = len(total)
+        if total_len == 1:
+            pick_n = item_len
+        elif item_len > 0:
+            pick_n = rd.randint(0, item_len)
+        else:
+            return []
+        return rd.sample(items, k = pick_n)
+
+    def _generate_sequences(
+            self, seqgen: SeqGenParts
+        )-> Tuple[SeqGenReport, GenResult]:
+        """Return a tuple with the nucleotide sequences from a SeqGenParts
+        dataclass and a SeqGenReport objet."""
+        repeats = list(seqgen.repeats)
+        inserts = list(seqgen.inserts)
+        raw_seqs = list(seqgen.nucleotides)
+        insertions = repeats + inserts
+        sequences = []
+        for raw_seq in raw_seqs:
+            adds = self._sample_items_on_iterable(insertions, raw_seqs)
+            sequences.append(self._insert_strs_in_seq(adds, raw_seq))
+            for add in adds:
+                insertions.remove(add)
+        report = ReportMaker.get_seq_gen_report(
+            base_id = seqgen.base_id,
+            inserts = inserts,
+            repeats = repeats,
+            sequences = sequences,
+            inserts_gaps = seqgen.inserts_gaps
+        )
+        return (report, sequences)
+    
+class ReportMaker:
+    @staticmethod
+    def get_seq_gen_report(
+            base_id: str, inserts: GenResult, 
+            repeats: GenResult, sequences: GenResult, inserts_gaps: Dict[str, int]
+        )-> SeqGenReport:
+        """Creates a SeqGenReport object."""
+        nuc_count = Counter(''.join(sequences))
+        nuc_total = nuc_count.total()
+        nuc_prop = {i: round(nuc_count[i]/nuc_total, 2) for i in nuc_count.keys()}
+        return SeqGenReport(
+            base_id = base_id,
+            inserts_counts = dict(Counter(inserts)),
+            repeats_counts = dict(Counter(repeats)),
+            nuc_proportion = nuc_prop,
+            sequence_num = len(sequences),
+            inserts_gaps = inserts_gaps
+        )
+    
+    @staticmethod
+    def indent(text: str, n: int = 1):
+        indentation = ''.join(list(repeat('\t', n)))
+        return f'{indentation}{text}'
+    
+    @classmethod
+    def get_report_print(cls, data_report: DataGenReport)-> List[str]:
+        """Converts a DataGenReport instance into a list ready for print."""
+        result = []
+        for base_id in data_report.keys():
+            result.append(f'BATCH')
+            line = []
+            result.append(cls.indent(f'n\tid'))
+            line.append(cls.indent(f"{data_report[base_id].sequence_num}\t{base_id}"))
+            result.append(''.join(line))
+
+            # Nucleotide proportion
+            result.append("PROPORTION")
+            for nuc in ["A","T", "C", "G"]:
+                prop = data_report[base_id].nuc_proportion[nuc]
+                result.append(cls.indent(f'{nuc}\t{prop}'))
+            # Inserts
+            result.append('INSERTS')
+            result.append(cls.indent(f'n\tlen\tgaps\tsequence'))
+            for seq, n in data_report[base_id].inserts_counts.items():
+                length = len(seq)
+                gaps = data_report[base_id].inserts_gaps[seq]
+                result.append(cls.indent(f'{n}\t{length}\t{gaps}\t{seq}'))
+            # Repeats
+            result.append('REPEATS')
+            result.append(cls.indent(f'n\tlen\tsequence'))
+            for seq, n in data_report[base_id].repeats_counts.items():
+                length = len(seq)
+                result.append(cls.indent(f'{n}\t{length}\t{seq}'))
+        return result
+
+class HeaderTools:
+    @staticmethod
+    def _pad_num(num: int, n: int = 4)-> str:
+        """Pads right the given number with `n` leading zeros."""
+        return str(num).rjust(n, "0")
+
+    @staticmethod    
+    def wrap_text(text: str, width: int) -> str:
+        """Wrap the given text at the given width."""
+        return "\n".join(text[i:i+width] for i in range(0, len(text), width))
+    
+    @classmethod 
+    def generate_seq_id(
+        cls, base_id: str, seq_count: int, padding: int = 4)-> str:
+        """Return the header of the sequence."""
+        return f'{base_id}{cls._pad_num(seq_count, padding)}'
+    
+    @staticmethod 
+    def generate_header(sequence_id: str, sequence: str)-> str:
+        """Return the header of the sequence."""
+        return f'>{sequence_id} [length={len(sequence)}]'

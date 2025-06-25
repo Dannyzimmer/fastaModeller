@@ -1,0 +1,34 @@
+{
+    "id_padding": 4,
+    "seq_wrap": 70,
+    "sequences": [
+        {   
+            "base_id": "",
+            "generate": 1,
+            "max_len": 0,
+            "min_len": 0,
+            "proportion": {"A": 0.25, "T": 0.25, "C": 0.25, "G": 0.25},
+            "repeats": [
+                {
+                    "likelihood": 0,
+                    "pattern": "",
+                    "pattern_max_reps": 0,
+                    "pattern_min_reps": 0 
+                }
+            ],
+            "inserts": [
+                {
+                    "total": 0,
+                    "max_split": 0,
+                    "min_split": 0,
+                    "ave_gap": 0,
+                    "sd_gap": 0,
+                    "mutation_rate": 0.0,
+                    "sequence": ""
+                }
+            ]
+            
+        }
+    ]
+
+}

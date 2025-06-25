@@ -1,0 +1,5 @@
+dist/
+deploy-config.json
+__pycache__/
+.vscode
+old/

@@ -1,0 +1,16 @@
+{
+  "singularity_image": "",
+  "deploy_dirs": [],
+  "nuitka": {
+    "remove_output": true,
+    "lto": false,
+    "onefile": true,
+    "static_libpython": false,
+    "output_dir": "dist",
+    "output_filename": "randomFasta",
+    "script": "randomFASTA.py",
+    "other_flags": [
+      "--include-data-files=config_template.json=config_template.json"
+    ]
+  }
+}
