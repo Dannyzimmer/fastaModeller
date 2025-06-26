@@ -4,11 +4,7 @@ Modeling and generation of FASTA files from configuration files in JSON.
 ## Overview
 randomFASTA is a command-line utility that generates one or more random nucleotide
 sequences in FASTA format, according to specifications given in a JSON configuration 
-file. It supports:
-
-- Padding sequence identifiers with zeroes to a fixed width.
-
-- Wrapping sequence lines at a specified column width.
+file. Its main features are:
 
 - Generating sequences with random lengths within given bounds.
 
@@ -20,14 +16,18 @@ file. It supports:
 possibly splitting them, spacing them according to a gap distribution, and 
 applying mutation rates.
 
+- Wrapping sequence lines at a specified column width.
+
 - Producing a single FASTA file containing all generated sequences.
 
-- Producing a report with the properties of the generated FASTA.
+- Using custom seeds to replicate FASTA files from the same configuration file.
+
+- Producing a report file with the properties of the generated FASTA.
 
 ## Features
 
 - **ID Padding**: Numeric suffixes appended to a base identifier are zero-padded to a fixed width (e.g., width=4 yields `TEST0001`, `TEST0002`, …).
-- **Line Wrapping**: Sequences are wrapped at a configurable column width (e.g., 70 bases per line).
+- **Line Wrapping**: Sequences are wrapped at a configurable column width (e.g., 70 bases per line). If set to `false`, sequences are not wrapped.
 - **Length Range**: For each group, sequences are generated with random lengths between `min_len` and `max_len`.
 - **Nucleotide Composition**: Base frequencies (A/T/C/G) are sampled in approximate proportions specified in the config.
 - **Repeats**:

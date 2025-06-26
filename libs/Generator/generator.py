@@ -315,6 +315,14 @@ class ReportMaker:
         nuc_count = Counter(''.join(sequences))
         nuc_total = nuc_count.total()
         nuc_prop = {i: round(nuc_count[i]/nuc_total, 2) for i in nuc_count.keys()}
+        len_seqs = len(sequences)
+        if len(sequences) > 1:
+            ave_len = fmean(map(len, sequences))
+            sd_len = stdev(map(len, sequences))
+        else:
+            ave_len = len(sequences)
+            sd_len = 0
+
         return SeqGenReport(
             base_id = base_id,
             inserts_counts = dict(Counter(inserts)),
@@ -323,8 +331,8 @@ class ReportMaker:
             sequence_num = len(sequences),
             inserts_gaps = inserts_gaps,
             mutations_num = mutations_num,
-            ave_len = fmean(map(len, sequences)),
-            sd_len = stdev(map(len, sequences))
+            ave_len = ave_len,
+            sd_len = sd_len
         )
     
     @staticmethod
@@ -372,8 +380,10 @@ class HeaderTools:
         return str(num).rjust(n, "0")
 
     @staticmethod    
-    def wrap_text(text: str, width: int) -> str:
+    def wrap_text(text: str, width: int | bool) -> str:
         """Wrap the given text at the given width."""
+        if width == False:
+            return text
         return "\n".join(text[i:i+width] for i in range(0, len(text), width))
     
     @classmethod 
