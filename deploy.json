@@ -5,10 +5,10 @@
     "remove_output": true,
     "lto": false,
     "onefile": true,
-    "static_libpython": false,
+    "static_libpython": true,
     "output_dir": "dist",
-    "output_filename": "randomFasta",
-    "script": "randomFASTA.py",
+    "output_filename": "fastaModeller",
+    "script": "fastaModeller.py",
     "other_flags": [
       "--include-data-files=config_template.json=config_template.json"
     ]

@@ -15,7 +15,7 @@ class IncompatibleFlags(click.ClickException):
 @click.group()
 def cli():
     """
-    A random FASTA generator from JSON config files.
+    A FASTA generator from JSON config files.
     """
     pass
 
