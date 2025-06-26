@@ -1,8 +1,8 @@
-# randomFASTA
+# fastaModeller
 Modeling and generation of FASTA files from configuration files in JSON.
 
 ## Overview
-randomFASTA is a command-line utility that generates one or more random nucleotide
+fastaModeller is a command-line utility that generates one or more random nucleotide
 sequences in FASTA format, according to specifications given in a JSON configuration 
 file. Its main features are:
 
@@ -20,9 +20,9 @@ applying mutation rates.
 
 - Producing a single FASTA file containing all generated sequences.
 
-- Using custom seeds to replicate FASTA files from the same configuration file.
+- Using custom seeds to replicate the generation of FASTA files from the same configuration file.
 
-- Producing a report file with the properties of the generated FASTA.
+- Producing a detailed report with the properties of the generated FASTA.
 
 ## Features
 
