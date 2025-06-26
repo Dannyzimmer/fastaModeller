@@ -4,11 +4,13 @@ import click
 import os
 import shutil
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 class IncompatibleFlags(click.ClickException):
     def __init__(self, message):
         super().__init__(message)
+
+@click.version_option(version=VERSION, message="fastaModeler v%(version)s")
 
 @click.group()
 def cli():
@@ -16,8 +18,6 @@ def cli():
     A random FASTA generator from JSON config files.
     """
     pass
-
-@click.version_option(version=VERSION, message="fastaModeler v%(version)s")
 
 @cli.command('generate')
 @click.argument('config_path', type=click.Path(exists=True), required=True)

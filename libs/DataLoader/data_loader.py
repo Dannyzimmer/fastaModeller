@@ -35,9 +35,10 @@ class SeqData:
 BaseDict = Dict[str, SeqData]
 
 class Data(BaseDict):
-    def __init__(self, id_padding: int, seq_wrap: int):
+    def __init__(self, id_padding: int, seq_wrap: int, seed : bool|int = False):
         self.id_padding = id_padding
         self.seq_wrap = seq_wrap
+        self.seed = seed
 
     def add_seqdata(self, seqdata: SeqData)-> None:
         """Adds the seqdata to de Data keys by base_id."""
@@ -60,9 +61,14 @@ class DataLoader:
 
     def get_data(self)-> Data:
         """Return an instance of `Data` loaded with the JSON config data."""
+        try:
+            seed = self._config_dict["seed"]
+        except KeyError:
+            seed = False
         result = Data(
             id_padding = self._config_dict["id_padding"],
-            seq_wrap = self._config_dict["seq_wrap"]
+            seq_wrap = self._config_dict["seq_wrap"],
+            seed = seed
         )
         for seqdata in self._get_seqdata_list_from_dict():
             result.add_seqdata(seqdata)

@@ -55,14 +55,24 @@ class DataGenReport(ReportDic):
 
 class Generator:
     def __init__(self, config_json: str, seed = None):
-        self.seed = seed if seed != None else self._get_random_seed()
-        self.rd = random.Random(self.seed)
         self.data = DataLoader(config_json).get_data()
+        self.seed = self._init_seed(seed)
+        self.rd = random.Random(self.seed)
         self.datagen = DataGen()
         self.repeat_gen = RepeatsGenerator(self)
         self.insert_gen = InsertsGenerator(self)
         self.nucleotide_gen = NucleotidesGenerator(self)
         self.sequence_gen = SequenceGenerator(self)
+
+    def _init_seed(self, seed: int|None)-> int:
+        """Return the seed to use from the input seed of the class. Requires
+        attribute `self.data` to be available.
+        """
+        if seed != None:
+            return seed
+        if self.data.seed != False:
+            return self.data.seed
+        return self._get_random_seed()
 
     def _get_random_seed(self)-> int:
         random_int = random.randrange(50, 10000000)

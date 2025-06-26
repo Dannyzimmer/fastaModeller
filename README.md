@@ -28,6 +28,7 @@ applying mutation rates.
 
 - **ID Padding**: Numeric suffixes appended to a base identifier are zero-padded to a fixed width (e.g., width=4 yields `TEST0001`, `TEST0002`, …).
 - **Line Wrapping**: Sequences are wrapped at a configurable column width (e.g., 70 bases per line). If set to `false`, sequences are not wrapped.
+- **Seed**: Optional integer to initialize the pseudo-random generator for reproducibility; omit or set to `false` to use a new random seed each run.
 - **Length Range**: For each group, sequences are generated with random lengths between `min_len` and `max_len`.
 - **Nucleotide Composition**: Base frequencies (A/T/C/G) are sampled in approximate proportions specified in the config.
 - **Repeats**:
@@ -47,6 +48,7 @@ The configuration is a JSON file with the following format:
 {
     "id_padding": 4,
     "seq_wrap": 70,
+    "seed": false,
     "sequences": [
         {   
             "base_id": "",

@@ -1,6 +1,7 @@
 {
     "id_padding": 4,
     "seq_wrap": 70,
+    "seed": false,
     "sequences": [
         {   
             "base_id": "TEST",
