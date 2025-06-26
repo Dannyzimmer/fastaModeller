@@ -13,10 +13,11 @@ def cli():
 
 @cli.command('generate')
 @click.argument('config_path', type=click.Path(exists=True), required=True)
-@click.option('-r', '--report', is_flag=True, default=False, help="Adds a report as a header of the FASTA")
-@click.option('-R', '--only-report', is_flag=True, default=False, help="Print only the report of the generation")
-def _config_generate(config_path, report, only_report):
-    gen = Generator(config_path)
+@click.option('-r', '--report', is_flag=True, default=False, help="Adds a report as a header of the FASTA.")
+@click.option('-R', '--only-report', is_flag=True, default=False, help="Print only the report of the generation.")
+@click.option('-s', '--seed', default=None, help="Set a custom seed for the generation.")
+def _config_generate(config_path, report, only_report, seed):
+    gen = Generator(config_path, seed = seed)
     rep, fasta = gen.get_generated_fasta()
     if report or only_report:
         for line in rep:

@@ -3,10 +3,11 @@ from libs.DataLoader.data_loader import DataLoader, SeqData, Repeat, Insert, Bas
 from typing import List, Iterator, Dict, Tuple
 from abc import abstractmethod
 from dataclasses import dataclass
-import random as rd
+import random
 import math
 from collections import Counter
 from itertools import repeat
+from datetime import datetime
 
 @dataclass
 class SeqGenParts:
@@ -42,17 +43,29 @@ ReportDic = Dict[str, SeqGenReport]
 GenResult = List[str]
 
 class DataGenReport(ReportDic):
+    def __init__(self, seed):
+        super().__init__()
+        self.seed = seed
+
     def add_seqreport(self, seqreport: SeqGenReport):
         self[seqreport.base_id] = seqreport
 
 class Generator:
-    def __init__(self, config_json: str):
+    def __init__(self, config_json: str, seed = None):
+        self.seed = seed if seed != None else self._get_random_seed()
+        self.rd = random.Random(self.seed)
         self.data = DataLoader(config_json).get_data()
         self.datagen = DataGen()
         self.repeat_gen = RepeatsGenerator(self)
         self.insert_gen = InsertsGenerator(self)
         self.nucleotide_gen = NucleotidesGenerator(self)
         self.sequence_gen = SequenceGenerator(self)
+
+    def _get_random_seed(self)-> int:
+        random_int = random.randrange(50, 10000000)
+        seed = list(str(datetime.now().timestamp()).replace('.', ''))
+        random.shuffle(seed)
+        return int(''.join(seed)) + random_int
 
     def _fill_datagen(self)-> None:
         for base_id in self.data.keys():
@@ -107,7 +120,7 @@ class Generator:
         """
         self._fill_datagen()
         fasta_content = []
-        data_gen_report = DataGenReport()
+        data_gen_report = DataGenReport(self.seed)
         for base_id in self.datagen.keys():
             report, sequences = self.sequence_gen.generate(base_id)
             data_gen_report.add_seqreport(report)
@@ -151,7 +164,7 @@ class RepeatsGenerator(BaseGenerator):
         """
         for rep in self.generator.data[base_id].repeats:
             for _ in range(self.generator.data[base_id].generate):
-                if rd.random() > rep.likelihood:
+                if self.generator.rd.random() > rep.likelihood:
                     continue
                 yield self._generate_single_rep(rep)
 
@@ -160,7 +173,7 @@ class RepeatsGenerator(BaseGenerator):
         pat = repeat.pattern
         rmax = repeat.pattern_max_reps
         rmin = repeat.pattern_min_reps
-        return ''.join([pat for r in range(rd.randint(rmin, rmax))])
+        return ''.join([pat for r in range(self.generator.rd.randint(rmin, rmax))])
 
 class InsertsGenerator(BaseGenerator):
     def generate(self, base_id: str)-> Iterator[str]:
@@ -172,8 +185,8 @@ class InsertsGenerator(BaseGenerator):
     def _split_insert(self, insert: Insert)-> List[str]:
         """Return a list with the splitted sequences of the insert."""
         s = insert.sequence
-        n_splits = rd.randint(insert.min_split, insert.max_split)
-        split_at = rd.sample(range(1, len(insert.sequence) - 1), n_splits)
+        n_splits = self.generator.rd.randint(insert.min_split, insert.max_split)
+        split_at = self.generator.rd.sample(range(1, len(insert.sequence) - 1), n_splits)
         ps = sorted(set(split_at))
         indices = [0] + ps + [len(s)]
         return [s[i:j] for i, j in zip(indices, indices[1:])]
@@ -198,8 +211,8 @@ class InsertsGenerator(BaseGenerator):
         mutated_seq = list(sequence)
         mutation_num = 0
         for position in range(len(mutated_seq)):
-            if rd.random() < mutation_rate:
-                mutated_seq[position] = rd.choices(nuc, weights=weights, k=1)[0]
+            if self.generator.rd.random() < mutation_rate:
+                mutated_seq[position] = self.generator.rd.choices(nuc, weights=weights, k=1)[0]
                 mutation_num += 1
         return ({"n_mutations": mutation_num}, ''.join(mutated_seq))
 
@@ -215,10 +228,10 @@ class InsertsGenerator(BaseGenerator):
         proportion = self.generator.data.get_proportion(base_id)
         insert_segments = self._split_insert(insert)
         ngaps = len(insert_segments) - 1
-        gap_lengths = [math.ceil(rd.normalvariate(insert.ave_gap, insert.sd_gap)) for i in range(ngaps)]
+        gap_lengths = [math.ceil(self.generator.rd.normalvariate(insert.ave_gap, insert.sd_gap)) for i in range(ngaps)]
         nuc = [k for k in proportion.keys()]
         weights = [int(100 - (100 - (w*100))) for w in proportion.values()]
-        gaps = [''.join(rd.choices(nuc, weights=weights, k=i)) for i in gap_lengths]
+        gaps = [''.join(self.generator.rd.choices(nuc, weights=weights, k=i)) for i in gap_lengths]
         result = []
         for i, ins in enumerate(insert_segments):
             result.append(ins)
@@ -240,8 +253,8 @@ class NucleotidesGenerator(BaseGenerator):
         """Generates a nucleotide sequence from a SeqData dataclass."""
         nuc = [k for k in seqdata.proportion.keys()]
         weights = [int(100 - (100 - (w*100))) for w in seqdata.proportion.values()]
-        length = rd.randint(seqdata.min_len, seqdata.max_len)
-        return ''.join(rd.choices(nuc, weights=weights, k=length))
+        length = self.generator.rd.randint(seqdata.min_len, seqdata.max_len)
+        return ''.join(self.generator.rd.choices(nuc, weights=weights, k=length))
     
 class SequenceGenerator(BaseGenerator):
     def generate(self, base_id: str)-> Tuple[SeqGenReport, GenResult]:
@@ -254,11 +267,21 @@ class SequenceGenerator(BaseGenerator):
     def _insert_strs_in_seq(
             self, insert_this: List[str], into_this: str)-> str:
         """Insert strings from `insert_this` into the string `into_this` at
-        random positions.
+        random positions, but following `insert_this` items order. 
+        If `into_this` is an empty string, returns `insert_this` as a single
+        string.
+
+        :param List[str] insert_this: List with the strings to insert.
+        :param str into_this: String where each item of `insert_this` will be
+        inserted.
+        :return: A single string containing all items in `insert_this` 
+        sequencially inserted at pseudo-random position.
         """
+        if into_this == "":
+            return ''.join(insert_this)
         seq_list = list(into_this)
         seq_idx = range(0, len(seq_list))
-        insert_positions = rd.choices(seq_idx, k = len(insert_this))
+        insert_positions = self.generator.rd.choices(seq_idx, k = len(insert_this))
         for i, into_this in zip(insert_positions, insert_this):
             seq_list.insert(i, into_this)
         return ''.join(seq_list)
@@ -272,10 +295,10 @@ class SequenceGenerator(BaseGenerator):
         if total_len == 1:
             pick_n = item_len
         elif item_len > 0:
-            pick_n = rd.randint(0, item_len)
+            pick_n = self.generator.rd.randint(0, item_len)
         else:
             return []
-        return rd.sample(items, k = pick_n)
+        return self.generator.rd.sample(items, k = pick_n)
 
     def _generate_sequences(
             self, seqgen: SeqGenParts
@@ -331,7 +354,7 @@ class ReportMaker:
     @classmethod
     def get_report_print(cls, data_report: DataGenReport)-> List[str]:
         """Converts a DataGenReport instance into a list ready for print."""
-        result = []
+        result = [f'SEED\n{cls.indent(data_report.seed)}']
         for base_id in data_report.keys():
             result.append(f'BATCH')
             line = []
