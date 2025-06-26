@@ -15,6 +15,7 @@ class SeqGenParts:
     inserts: List[str]
     nucleotides: List[str]
     inserts_gaps: Dict[str, int]
+    mutations: Dict[str, int]
 
 SeqGenDict = Dict[str, SeqGenParts]
 
@@ -35,6 +36,7 @@ class SeqGenReport:
     nuc_proportion: Dict[str, float]
     sequence_num: int
     inserts_gaps: Dict[str, int]
+    mutations_num: Dict[str, int]
 
 ReportDic = Dict[str, SeqGenReport]
 GenResult = List[str]
@@ -54,10 +56,12 @@ class Generator:
 
     def _fill_datagen(self)-> None:
         for base_id in self.data.keys():
-            gaps = {}
+            # gaps = {}
+            # mutations = {}
             inserts = []
-            for ngaps, insert in self.insert_gen.generate(base_id):
-                gaps[insert] = ngaps
+            for report_dic, insert in self.insert_gen.generate(base_id):
+                # gaps[insert] = report_dic["n_gaps"]
+                # mutations[insert] = report_dic["n_mutations"]
                 inserts.append(insert)
             generation = list(self.insert_gen.generate(base_id))
             self.datagen.add_seqgen(
@@ -66,7 +70,8 @@ class Generator:
                     repeats = self.repeat_gen.generate(base_id),
                     inserts = [i[1] for i in generation],
                     nucleotides = self.nucleotide_gen.generate(base_id),
-                    inserts_gaps = {i[1]: i[0] for i in generation}
+                    inserts_gaps = {i[1]: i[0]["n_gaps"] for i in generation},
+                    mutations = {i[1]: i[0]["n_mutations"] for i in generation}
                 )
             )
 
@@ -174,26 +179,38 @@ class InsertsGenerator(BaseGenerator):
         return [s[i:j] for i, j in zip(indices, indices[1:])]
     
     def _mutate_seq(
-            self, sequence: str, mutation_rate: float, proportion: dict)-> str:
+            self, sequence: str, mutation_rate: float, proportion: dict
+        )-> Tuple[Dict[str, int], str]:
         """Mutates the given sequence following the given proportion at the
-        given mutation rate.
+        given mutation rate. The mutation_rate is applied per nucleotide.
+        Return a tuple: 
+            (
+                {"n_mutations": mutation_num}, 
+                mutated_sequence
+            ).
         """
         if mutation_rate >= 1:
             raise ValueError(f"[ERROR]: Mutation rate must be lower than 1 (now is: {mutation_rate})")
         if mutation_rate == 0:
-            return sequence
+            return ({"n_mutations": 0}, sequence)
         nuc = [k for k in proportion.keys()]
         weights = [int(100 - (100 - (w*100))) for w in proportion.values()]
         mutated_seq = list(sequence)
-        while rd.random() < mutation_rate:
-            mut_index = rd.randint(0, len(sequence) - 1) 
-            mut_nucc = rd.choices(nuc, weights=weights, k=1)[0]
-            mutated_seq[mut_index] = mut_nucc
-        return ''.join(mutated_seq)
+        mutation_num = 0
+        for position in range(len(mutated_seq)):
+            if rd.random() < mutation_rate:
+                mutated_seq[position] = rd.choices(nuc, weights=weights, k=1)[0]
+                mutation_num += 1
+        return ({"n_mutations": mutation_num}, ''.join(mutated_seq))
 
     def _generate_single_ins(self, insert: Insert, base_id: str)-> Tuple[int, str]:
         """Generates the insert sequence from an Insert dataclass. Return a tuple
         with the number of gaps and the resulting insert sequence.
+
+        (
+            {"n_mutations": int, "n_gaps": int},
+            insert_sequence
+        )
         """
         proportion = self.generator.data.get_proportion(base_id)
         insert_segments = self._split_insert(insert)
@@ -208,8 +225,9 @@ class InsertsGenerator(BaseGenerator):
             if i < len(gaps):
                 result.append(gaps[i])
         sequence = ''.join(result)
-        mutated_seq = self._mutate_seq(sequence, insert.mutation_rate, proportion)
-        return (len(insert_segments) - 1, mutated_seq)
+        report_dic, mutated_seq = self._mutate_seq(sequence, insert.mutation_rate, proportion)
+        report_dic["n_gaps"] = len(insert_segments) - 1
+        return (report_dic, mutated_seq)
 
 class NucleotidesGenerator(BaseGenerator):
     def generate(self, base_id: str)-> Iterator[str]:
@@ -279,7 +297,8 @@ class SequenceGenerator(BaseGenerator):
             inserts = inserts,
             repeats = repeats,
             sequences = sequences,
-            inserts_gaps = seqgen.inserts_gaps
+            inserts_gaps = seqgen.inserts_gaps,
+            mutations_num = seqgen.mutations
         )
         return (report, sequences)
     
@@ -287,7 +306,8 @@ class ReportMaker:
     @staticmethod
     def get_seq_gen_report(
             base_id: str, inserts: GenResult, 
-            repeats: GenResult, sequences: GenResult, inserts_gaps: Dict[str, int]
+            repeats: GenResult, sequences: GenResult, 
+            inserts_gaps: Dict[str, int], mutations_num: Dict[str, int]
         )-> SeqGenReport:
         """Creates a SeqGenReport object."""
         nuc_count = Counter(''.join(sequences))
@@ -299,7 +319,8 @@ class ReportMaker:
             repeats_counts = dict(Counter(repeats)),
             nuc_proportion = nuc_prop,
             sequence_num = len(sequences),
-            inserts_gaps = inserts_gaps
+            inserts_gaps = inserts_gaps,
+            mutations_num = mutations_num
         )
     
     @staticmethod
@@ -325,11 +346,12 @@ class ReportMaker:
                 result.append(cls.indent(f'{nuc}\t{prop}'))
             # Inserts
             result.append('INSERTS')
-            result.append(cls.indent(f'n\tlen\tgaps\tsequence'))
+            result.append(cls.indent(f'n\tlen\tmut\tgaps\tsequence'))
             for seq, n in data_report[base_id].inserts_counts.items():
                 length = len(seq)
+                mutations = data_report[base_id].mutations_num[seq]
                 gaps = data_report[base_id].inserts_gaps[seq]
-                result.append(cls.indent(f'{n}\t{length}\t{gaps}\t{seq}'))
+                result.append(cls.indent(f'{n}\t{length}\t{mutations}\t{gaps}\t{seq}'))
             # Repeats
             result.append('REPEATS')
             result.append(cls.indent(f'n\tlen\tsequence'))

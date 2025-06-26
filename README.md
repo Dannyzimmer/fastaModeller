@@ -37,7 +37,7 @@ applying mutation rates.
   - Each insert entry has a `total` count indicating how many times to insert that sequence across generated sequences.
   - `max_split` / `min_split`: If >0, the insert sequence may be split into fragments; the number of splits is randomly chosen between these bounds. If both zero, the insert is used as a single contiguous block.
   - `ave_gap` / `sd_gap`: When splitting an insert into fragments, these parameters govern the average and standard deviation of lengths of gaps (random sequence between fragments) in the split insert before reinsertion.
-  - `mutation_rate`: Each sequence may be mutated at this probability when inserted, to introduce variation.
+  - `mutation_rate`: Each sequence nucleotide may be mutated at this probability when inserted, to introduce variation.
 - **Batch Generation**: Can handle multiple “sequence groups” (each with its own `base_id`, `generate`, length and composition settings, repeats, and inserts) in one run.
 
 ## Configuration File Format
