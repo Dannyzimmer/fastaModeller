@@ -8,6 +8,7 @@ import math
 from collections import Counter
 from itertools import repeat
 from datetime import datetime
+from statistics import fmean, stdev
 
 @dataclass
 class SeqGenParts:
@@ -38,6 +39,8 @@ class SeqGenReport:
     sequence_num: int
     inserts_gaps: Dict[str, int]
     mutations_num: Dict[str, int]
+    ave_len: float
+    sd_len: float
 
 ReportDic = Dict[str, SeqGenReport]
 GenResult = List[str]
@@ -69,12 +72,8 @@ class Generator:
 
     def _fill_datagen(self)-> None:
         for base_id in self.data.keys():
-            # gaps = {}
-            # mutations = {}
             inserts = []
             for report_dic, insert in self.insert_gen.generate(base_id):
-                # gaps[insert] = report_dic["n_gaps"]
-                # mutations[insert] = report_dic["n_mutations"]
                 inserts.append(insert)
             generation = list(self.insert_gen.generate(base_id))
             self.datagen.add_seqgen(
@@ -85,26 +84,6 @@ class Generator:
                     nucleotides = self.nucleotide_gen.generate(base_id),
                     inserts_gaps = {i[1]: i[0]["n_gaps"] for i in generation},
                     mutations = {i[1]: i[0]["n_mutations"] for i in generation}
-                )
-            )
-
-    def _get_datagen_report(self, datagen: DataGen)-> DataGenReport:
-        """Return a DataGenReport object of the current generation."""
-        result = DataGenReport()
-        for key in datagen.keys():
-            seqgen = datagen[key]
-            nuc_count = Counter(''.join(seqgen.nucleotides))
-            nuc_total = nuc_count.total()
-            nuc_prop = {i: round(nuc_count[i]/nuc_total, 2) for i in nuc_count.keys()}
-
-            result.add_seqreport(
-                SeqGenReport(
-                    base_id = key,
-                    inserts_counts = dict(Counter(seqgen.inserts)),
-                    repeats_counts = dict(Counter(seqgen.repeats)),
-                    nuc_proportion = nuc_prop,
-                    sequence_num = len(list(seqgen.nucleotides)),
-                    inserts_gaps = seqgen.inserts_gaps
                 )
             )
     
@@ -343,7 +322,9 @@ class ReportMaker:
             nuc_proportion = nuc_prop,
             sequence_num = len(sequences),
             inserts_gaps = inserts_gaps,
-            mutations_num = mutations_num
+            mutations_num = mutations_num,
+            ave_len = fmean(map(len, sequences)),
+            sd_len = stdev(map(len, sequences))
         )
     
     @staticmethod
@@ -356,17 +337,18 @@ class ReportMaker:
         """Converts a DataGenReport instance into a list ready for print."""
         result = [f'SEED\n{cls.indent(data_report.seed)}']
         for base_id in data_report.keys():
+            report = data_report[base_id]
             result.append(f'BATCH')
             line = []
-            result.append(cls.indent(f'n\tid'))
-            line.append(cls.indent(f"{data_report[base_id].sequence_num}\t{base_id}"))
+            result.append(cls.indent(f'n\tid\tA\tT\tC\tG\tave_len\tsd_len'))
+            line.append(cls.indent(f"{report.sequence_num}\t{base_id}\t"))
+            # Nucleotide proportion
+            for nuc in ["A","T","C","G"]:
+                prop = report.nuc_proportion[nuc]
+                line.append(f'{prop}\t')
+            line.append(f'{round(report.ave_len, 2)}\t{round(report.sd_len, 2)}')
             result.append(''.join(line))
 
-            # Nucleotide proportion
-            result.append("PROPORTION")
-            for nuc in ["A","T", "C", "G"]:
-                prop = data_report[base_id].nuc_proportion[nuc]
-                result.append(cls.indent(f'{nuc}\t{prop}'))
             # Inserts
             result.append('INSERTS')
             result.append(cls.indent(f'n\tlen\tmut\tgaps\tsequence'))
