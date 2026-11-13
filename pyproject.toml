@@ -1,24 +1,53 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "fastaModeller"
-version = "1.0.0"
+name = "fastamodeller"
+dynamic = ["version"]
 description = "Generate random DNA, RNA and protein sequences in FASTA format from a JSON configuration."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
-authors = [{ name = "Danny Zimmer" }]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Daniel Pérez Rodríguez", email = "dperez@iim.csic.es" },
+]
+maintainers = [
+    { name = "Daniel Pérez Rodríguez", email = "dperez@iim.csic.es" },
+]
+keywords = ["fasta", "dna", "rna", "protein", "bioinformatics", "sequence-generator"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 dependencies = ["click>=8.1"]
 
 [project.optional-dependencies]
-gui = ["PyQt6>=6.5"]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "build>=1.2",
+    "twine>=5",
+]
+
+[project.urls]
+Homepage = "https://github.com/Dannyzimmer/fastaModeller"
+Repository = "https://github.com/Dannyzimmer/fastaModeller"
+Issues = "https://github.com/Dannyzimmer/fastaModeller/issues"
 
 [project.scripts]
-fastaModeller = "fastamodeller.cli:cli"
 fastamodeller = "fastamodeller.cli:cli"
+fastaModeller = "fastamodeller.cli:cli"
 
 [tool.setuptools]
 include-package-data = true
@@ -26,11 +55,11 @@ include-package-data = true
 [tool.setuptools.packages.find]
 include = ["fastamodeller*"]
 
+[tool.setuptools.dynamic]
+version = { attr = "fastamodeller.__version__" }
+
 [tool.setuptools.package-data]
-fastamodeller = [
-    "resources/*.json",
-    "gui/ui/*.ui",
-]
+fastamodeller = ["resources/*.json", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -43,3 +72,9 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+no_implicit_optional = true
+check_untyped_defs = true

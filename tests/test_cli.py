@@ -1,3 +1,5 @@
+import json
+
 from click.testing import CliRunner
 from conftest import base_config
 
@@ -67,6 +69,25 @@ def test_template_command(tmp_path):
     result = runner.invoke(cli, ["template", str(tmp_path)])
     assert result.exit_code == 0
     assert (tmp_path / "fasta_config.json").exists()
+
+
+def test_generate_from_stdin():
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        ["generate", "-", "-q"],
+        input=json.dumps(base_config()),
+    )
+    assert result.exit_code == 0, result.output
+    assert result.stdout.startswith(">")
+    assert "Seed:" not in result.stdout
+
+
+def test_validate_from_stdin():
+    runner = CliRunner()
+    result = runner.invoke(cli, ["validate", "-"], input=json.dumps(base_config()))
+    assert result.exit_code == 0
+    assert "Configuration is valid" in result.stdout
 
 
 def test_seed_zero_reproducible(write_config, tmp_path):

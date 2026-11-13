@@ -1,8 +1,14 @@
 # fastaModeller
 
+[![PyPI](https://img.shields.io/pypi/v/fastamodeller.svg)](https://pypi.org/project/fastamodeller/)
+[![Python](https://img.shields.io/pypi/pyversions/fastamodeller.svg)](https://pypi.org/project/fastamodeller/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Generate random DNA, RNA or protein sequences in FASTA format from a JSON
-configuration file. The project ships both a command-line interface and an
-optional PyQt6 desktop application.
+configuration file.
+
+`fastaModeller` is a command-line tool, but the same engine is available as a
+small Python library.
 
 ## Features
 
@@ -23,9 +29,13 @@ optional PyQt6 desktop application.
 ## Installation
 
 ```bash
-python -m pip install -e .
-# Desktop application:
-python -m pip install -e ".[gui]"
+python -m pip install fastamodeller
+```
+
+Or install it as an isolated command-line application:
+
+```bash
+pipx install fastamodeller
 ```
 
 Python 3.10 or newer is required.
@@ -34,35 +44,32 @@ Python 3.10 or newer is required.
 
 ```bash
 # Write FASTA to stdout; the seed notice goes to stderr.
-fastaModeller generate config.json
+fastamodeller generate config.json
 
 # Write files explicitly.
-fastaModeller generate config.json -o output.fasta -r report.txt
+fastamodeller generate config.json -o output.fasta -r report.txt
 
 # Only print the report.
-fastaModeller generate config.json --only-report
+fastamodeller generate config.json --only-report
 
 # Override the seed (0 is a valid seed).
-fastaModeller generate config.json --seed 0
+fastamodeller generate config.json --seed 0
+
+# Read the configuration from stdin.
+fastamodeller generate - -o output.fasta -r report.txt -q < config.json
 
 # Validate without generating.
-fastaModeller validate config.json
+fastamodeller validate config.json
 
 # Create a template.
-fastaModeller template ./examples
+fastamodeller template ./examples
 ```
 
-Use `-q/--quiet` to suppress the seed notice.
+`python -m fastamodeller` is equivalent to the `fastamodeller` command.
+The alias `fastaModeller` is also installed for backwards compatibility.
 
-## Desktop application
-
-```bash
-python App.py
-```
-
-The GUI supports the same configuration features, a dynamic composition editor
-for the selected molecule, background generation with progress and a recent
-files list stored in the user's application-config directory.
+Use `-q/--quiet` to suppress the seed notice. The seed is always included in
+the report.
 
 ## Configuration format
 
@@ -139,6 +146,57 @@ files list stored in the user's application-config directory.
 Ambiguity symbols are accepted in inserts, repeats and compositions. To emit
 them in the random filler, include them in `proportion`.
 
+## Python API
+
+```python
+from fastamodeller import ConfigLoader, generate_to_files
+
+config = ConfigLoader("config.json").load()
+result = generate_to_files(
+    config,
+    fasta_path="output.fasta",
+    report_path="report.txt",
+)
+print(result.seed)
+```
+
+The CLI is the recommended integration path for other applications.
+
+## Integration with SeqModeller
+
+SeqModeller can invoke the CLI without depending on the old `libs/` package:
+
+```python
+import json
+import subprocess
+import sys
+
+result = subprocess.run(
+    [
+        sys.executable,
+        "-m",
+        "fastamodeller",
+        "generate",
+        "-",
+        "-o",
+        str(fasta_path),
+        "-r",
+        str(report_path),
+        "-q",
+    ],
+    input=json.dumps(config),
+    text=True,
+    capture_output=True,
+)
+
+if result.returncode != 0:
+    raise RuntimeError(result.stderr.strip())
+```
+
+Exit codes: `0` success, `1` configuration or generation error, `2` command
+usage error. Errors are written to stderr. FASTA, report and configuration
+files are written atomically.
+
 ## Architecture
 
 ```text
@@ -147,7 +205,6 @@ fastamodeller/
   generation/  # RNG, mutation, repeats, inserts, assembly, service
   reporting/   # incremental statistics and text formatting
   output/      # atomic FASTA/report/config writers
-  gui/         # PyQt6 interface
   cli.py       # Click commands
 ```
 
@@ -159,13 +216,23 @@ and reporting code contains no DNA-specific conditions.
 ## Development
 
 ```bash
+python -m pip install -e ".[dev]"
 python -m pytest
-python -m ruff check fastamodeller tests
+python -m ruff check fastamodeller tests fastaModeller.py deploy.py
+python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
 ```
 
-`deploy.py` builds a standalone binary with Nuitka inside Singularity:
+To build and inspect a release locally:
 
 ```bash
-./deploy.py --config deploy-config.json --dry-run
-./deploy.py --config deploy-config.json --verbose
+python -m build
+python -m twine check dist/*
 ```
+
+Releases are published to PyPI from GitHub Actions when a GitHub release is
+created. The workflow uses PyPI trusted publishing and requires the `pypi`
+environment configured in the repository.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import shutil
 import sys
+from importlib.resources import files
 from pathlib import Path
+from typing import TextIO
 
 import click
 
 from . import __version__
 from .config.loader import ConfigLoader
-from .errors import ConfigError, FastaModellerError
+from .errors import FastaModellerError
 from .generation.service import generate_to_files
 from .reporting.formatter import format_report
 
@@ -22,7 +23,7 @@ def cli() -> None:
 
 
 @cli.command("generate")
-@click.argument("config_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("config_path", type=click.File("r", encoding="utf-8"))
 @click.option(
     "-o",
     "--output",
@@ -45,14 +46,14 @@ def cli() -> None:
 @click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
 @click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
 def generate(
-    config_path: Path,
+    config_path: TextIO,
     output: Path | None,
     report: Path | None,
     only_report: bool,
     seed: int | None,
     quiet: bool,
 ) -> None:
-    """Generate a FASTA file from CONFIG_PATH."""
+    """Generate a FASTA file from CONFIG_PATH (use '-' for stdin)."""
     if report is not None and only_report:
         raise click.UsageError("--report and --only-report cannot be used together")
 
@@ -77,17 +78,17 @@ def generate(
         )
         if result is not None and not quiet:
             click.echo(f"Seed: {result.seed}", err=True)
-    except (ConfigError, FastaModellerError) as exc:
+    except FastaModellerError as exc:
         raise click.ClickException(str(exc)) from exc
 
 
 @cli.command("validate")
-@click.argument("config_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-def validate(config_path: Path) -> None:
-    """Validate CONFIG_PATH without generating sequences."""
+@click.argument("config_path", type=click.File("r", encoding="utf-8"))
+def validate(config_path: TextIO) -> None:
+    """Validate CONFIG_PATH without generating sequences (use '-' for stdin)."""
     try:
         config = ConfigLoader(config_path).load()
-    except ConfigError as exc:
+    except FastaModellerError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(
         f"Configuration is valid: molecule={config.molecule}, "
@@ -99,9 +100,14 @@ def validate(config_path: Path) -> None:
 @click.argument("directory", type=click.Path(exists=True, file_okay=False, path_type=Path))
 def template(directory: Path) -> None:
     """Create a configuration template in DIRECTORY."""
-    template_path = Path(__file__).parent / "resources" / "config_template.json"
+    template_path = files("fastamodeller").joinpath("resources").joinpath(
+        "config_template.json"
+    )
     output_file = directory / "fasta_config.json"
-    shutil.copyfile(template_path, output_file)
+    try:
+        output_file.write_bytes(template_path.read_bytes())
+    except OSError as exc:
+        raise click.ClickException(f"Could not write template: {exc}") from exc
     click.echo(f"Template written to {output_file}")
 
 

@@ -1,0 +1,5 @@
+include LICENSE
+include README.md
+include fastamodeller/py.typed
+recursive-include fastamodeller/resources *.json
+recursive-include examples *.json
