@@ -1,26 +1,32 @@
 {
+    "molecule": "dna",
     "id_padding": 4,
     "seq_wrap": 70,
     "seed": false,
     "sequences": [
-        {   
+        {
             "base_id": "TEST",
             "generate": 10,
             "max_len": 1000,
             "min_len": 500,
-            "proportion": {"A": 0.20, "T": 0.25, "C": 0.20, "G": 0.35},
+            "proportion": {
+                "A": 0.2,
+                "T": 0.25,
+                "C": 0.2,
+                "G": 0.35
+            },
             "repeats": [
                 {
                     "likelihood": 0.5,
                     "pattern": "ATCATT",
                     "pattern_max_reps": 50,
-                    "pattern_min_reps": 10 
+                    "pattern_min_reps": 10
                 },
                 {
                     "likelihood": 0.04,
                     "pattern": "CA",
                     "pattern_max_reps": 10,
-                    "pattern_min_reps": 5 
+                    "pattern_min_reps": 5
                 }
             ],
             "inserts": [
@@ -43,8 +49,6 @@
                     "sequence": "AAAAAAAATGTGTAATTTTGACCAC"
                 }
             ]
-            
         }
     ]
-
 }

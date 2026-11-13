@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fastaModeller"
+version = "1.0.0"
+description = "Generate random DNA, RNA and protein sequences in FASTA format from a JSON configuration."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Danny Zimmer" }]
+dependencies = ["click>=8.1"]
+
+[project.optional-dependencies]
+gui = ["PyQt6>=6.5"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+fastaModeller = "fastamodeller.cli:cli"
+fastamodeller = "fastamodeller.cli:cli"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["fastamodeller*"]
+
+[tool.setuptools.package-data]
+fastamodeller = [
+    "resources/*.json",
+    "gui/ui/*.ui",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

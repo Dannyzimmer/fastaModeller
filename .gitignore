@@ -1,6 +1,14 @@
 dist/
+build/
 deploy-config.json
 __pycache__/
+*.py[cod]
 .vscode
 old/
 .debug*
+.venv
+env
+.fm_session.json
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

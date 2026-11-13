@@ -10,7 +10,7 @@
     "output_filename": "fastaModeller",
     "script": "fastaModeller.py",
     "other_flags": [
-      "--include-data-files=config_template.json=config_template.json"
+      "--include-data-files=fastamodeller/resources/config_template.json=fastamodeller/resources/config_template.json"
     ]
   }
 }
