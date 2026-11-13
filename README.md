@@ -222,16 +222,13 @@ python -m ruff check fastamodeller tests fastaModeller.py deploy.py
 python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
 ```
 
-To build and inspect a release locally:
+To build, inspect and publish a release:
 
 ```bash
 python -m build
 python -m twine check dist/*
+python -m twine upload dist/*
 ```
-
-Releases are published to PyPI from GitHub Actions when a GitHub release is
-created. The workflow uses PyPI trusted publishing and requires the `pypi`
-environment configured in the repository.
 
 ## License
 
