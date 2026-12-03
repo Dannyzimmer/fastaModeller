@@ -28,6 +28,8 @@ small Python library.
 - Synthetic alignments against a generated or existing genome/proteome, with
   configurable identity, gap rate, gap lengths and within-group variable
   positions.
+- Per-group gapped FASTA output and tabular alignment reports with target and
+  observed metrics.
 
 ## Installation
 
@@ -79,10 +81,24 @@ fastamodeller alignments alignment_config.json \
   --genome-out genome.fa \
   --sequences-out queries.fa
 
+# Also write one gapped alignment per group and a tabular report.
+fastamodeller alignments alignment_config.json \
+  --genome-out genome.fa \
+  --sequences-out queries.fa \
+  --aligned-dir aligned/ \
+  --report report.txt
+
 # Use an existing genome/proteome.
 fastamodeller alignments alignment_config.json \
   --genome-input genome.fa \
   --sequences-out queries.fa
+
+# Omit the reference row from aligned FASTA files.
+fastamodeller alignments alignment_config.json \
+  --genome-input genome.fa \
+  --sequences-out queries.fa \
+  --aligned-dir aligned/ \
+  --no-reference
 
 # Validate an alignment configuration.
 fastamodeller validate-alignments alignment_config.json
@@ -157,6 +173,30 @@ NCBI-style metadata:
 - `gap_length` controls the minimum, maximum and average length of each gap.
 - The genome is never loaded completely into memory: the FASTA is cataloged in
   a first pass and regions are extracted in a second streaming pass.
+
+### Aligned FASTA output
+
+`--aligned-dir DIR` writes one file per group:
+
+```text
+aligned/
+  001_G1.aligned.fa
+  002_G2.aligned.fa
+```
+
+Each file is an independent multiple alignment. Rows have the same length
+within a group. By default the reference segment is included as the first row;
+use `--no-reference` to omit it. Insertions are represented as extra columns,
+where the owner sequence has bases and all other rows, including the
+reference, have `-`. Deletions are represented as `-` in the affected query
+rows.
+
+### Alignment report
+
+`--report PATH` writes a tabular text report with one summary row per group and
+one row per generated sequence. It includes target and observed identity, gap
+rate, variable positions, gap counts, deletion/insertion bases and gap-length
+statistics. Use `--report -` to write it to stdout.
 
 `python -m fastamodeller` is equivalent to the `fastamodeller` command.
 The alias `fastaModeller` is also installed for backwards compatibility.
@@ -296,7 +336,7 @@ files are written atomically.
 fastamodeller/
   config/      # immutable models, alphabets, composition, loader, validation
   generation/  # RNG, mutation, repeats, inserts, assembly, service
-  alignment/   # FASTA catalog/streaming, loci, gaps, variation, assembly
+  alignment/   # FASTA catalog/streaming, loci, gaps, variation, rows, report
   reporting/   # incremental statistics and text formatting
   output/      # atomic FASTA/report/config writers
   cli.py       # Click commands

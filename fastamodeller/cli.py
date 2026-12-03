@@ -116,6 +116,22 @@ def validate(config_path: TextIO) -> None:
     required=True,
     help="Write the generated query sequences to this file.",
 )
+@click.option(
+    "--aligned-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Write one gapped FASTA per group in this directory.",
+)
+@click.option(
+    "--report",
+    type=click.Path(dir_okay=False, path_type=Path, allow_dash=True),
+    help="Write the tabular alignment report to this file ('-' for stdout).",
+)
+@click.option(
+    "--no-reference",
+    is_flag=True,
+    default=False,
+    help="Omit the reference row from aligned FASTA files.",
+)
 @click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
 @click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
 def alignments(
@@ -123,18 +139,25 @@ def alignments(
     genome_input: Path | None,
     genome_out: Path | None,
     sequences_out: Path,
+    aligned_dir: Path | None,
+    report: Path | None,
+    no_reference: bool,
     seed: int | None,
     quiet: bool,
 ) -> None:
     """Generate synthetic sequences against a genome/proteome."""
     try:
         config = AlignmentConfigLoader(config_path).load()
+        report_target = sys.stdout if report is not None and str(report) == "-" else report
         result = generate_alignments(
             config,
             seed=seed,
             genome_input=genome_input,
             genome_output=genome_out,
             sequences_output=sequences_out,
+            aligned_dir=aligned_dir,
+            report_path=report_target,
+            include_reference=not no_reference,
         )
     except FastaModellerError as exc:
         raise click.ClickException(str(exc)) from exc

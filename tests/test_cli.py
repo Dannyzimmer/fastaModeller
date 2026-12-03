@@ -126,6 +126,8 @@ def test_alignments_command(write_config, tmp_path):
     path = write_config(alignment_config(), name="alignment.json")
     genome = tmp_path / "genome.fa"
     queries = tmp_path / "queries.fa"
+    aligned = tmp_path / "aligned"
+    report = tmp_path / "report.txt"
     result = runner.invoke(
         cli,
         [
@@ -135,12 +137,18 @@ def test_alignments_command(write_config, tmp_path):
             str(genome),
             "--sequences-out",
             str(queries),
+            "--aligned-dir",
+            str(aligned),
+            "--report",
+            str(report),
             "-q",
         ],
     )
     assert result.exit_code == 0, result.output
     assert genome.exists()
     assert queries.read_text(encoding="utf-8").startswith(">G_0001")
+    assert len(list(aligned.glob("*.aligned.fa"))) == 1
+    assert "G_0001" in report.read_text(encoding="utf-8")
 
 
 def test_alignments_from_stdin(tmp_path):

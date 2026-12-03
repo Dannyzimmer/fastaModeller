@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -14,13 +15,24 @@ from typing import IO
 from ..errors import ConfigError
 from ..generation.rng import batch_rng, resolve_seed
 from ..generation.service import generate_to_files
-from ..output.writers import FastaEntry, format_fasta_entry, text_writer
+from ..output.writers import (
+    FastaEntry,
+    format_fasta_entry,
+    text_writer,
+    write_lines,
+)
 from .assembler import assemble_query
 from .fasta_catalog import FastaCatalog
 from .fasta_stream import RegionRequest, iter_regions
 from .gap_model import plan_gaps
 from .models import AlignmentConfig, GroupSpec
-from .region_selector import select_regions
+from .region_selector import GroupRegion, select_regions
+from .report import (
+    AlignmentGroupReport,
+    build_group_report,
+    format_alignment_report,
+)
+from .rows import AlignedRow, GeneratedQuery, build_alignment_rows
 from .variation import create_variation_plan
 
 ProgressCallback = Callable[[int, int], None]
@@ -31,6 +43,8 @@ class AlignmentResult:
     seed: int
     genome_path: Path | None
     sequences_path: Path | None
+    aligned_dir: Path | None
+    report_path: Path | None
     total_sequences: int
 
 
@@ -47,6 +61,9 @@ class AlignmentService:
         genome_input: Path | None = None,
         genome_output: Path | None = None,
         sequences_output: Path | IO[str] | None = None,
+        aligned_dir: Path | None = None,
+        report_path: Path | IO[str] | None = None,
+        include_reference: bool = True,
         progress: ProgressCallback | None = None,
     ) -> AlignmentResult:
         if sequences_output is None:
@@ -60,10 +77,61 @@ class AlignmentService:
                 raise ConfigError(
                     "The sequences output cannot overwrite the generated genome"
                 )
+            if genome_output is not None and sequences_output == genome_output:
+                raise ConfigError("The sequences output cannot overwrite the genome output")
+        if isinstance(report_path, Path):
+            if isinstance(sequences_output, Path) and report_path == sequences_output:
+                raise ConfigError("The report output cannot overwrite the sequences output")
+            if report_path == source_path:
+                raise ConfigError("The report output cannot overwrite the genome input")
+            if generated_path is not None and report_path == generated_path:
+                raise ConfigError("The report output cannot overwrite the generated genome")
+            if genome_output is not None and report_path == genome_output:
+                raise ConfigError("The report output cannot overwrite the genome output")
+        if aligned_dir is not None:
+            aligned_dir = Path(aligned_dir)
+            if aligned_dir == source_path:
+                raise ConfigError("The aligned directory cannot be the genome file")
+            if isinstance(sequences_output, Path) and aligned_dir == sequences_output:
+                raise ConfigError("The aligned directory cannot be the sequences output")
+            if generated_path is not None and aligned_dir == generated_path:
+                raise ConfigError("The aligned directory cannot be the genome output")
+            if genome_output is not None and aligned_dir == genome_output:
+                raise ConfigError("The aligned directory cannot be the genome output")
 
-        catalog = FastaCatalog.scan(source_path)
-        region_rng = batch_rng(self.seed, "alignment-regions")
-        regions = select_regions(self.config.groups, catalog, region_rng)
+        staging_dir: Path | None = None
+        try:
+            if aligned_dir is not None:
+                aligned_dir = Path(aligned_dir)
+                if aligned_dir.exists() and not aligned_dir.is_dir():
+                    raise ConfigError(
+                        f"Aligned output path is not a directory: {aligned_dir}"
+                    )
+                try:
+                    aligned_dir.mkdir(parents=True, exist_ok=True)
+                    staging_dir = Path(
+                        tempfile.mkdtemp(prefix=".aligned-", dir=aligned_dir)
+                    )
+                except OSError as exc:
+                    raise ConfigError(
+                        f"Could not create aligned output directory '{aligned_dir}': {exc}"
+                    ) from exc
+        except Exception:
+            if generated_path is not None:
+                generated_path.unlink(missing_ok=True)
+            raise
+
+        try:
+            catalog = FastaCatalog.scan(source_path)
+            region_rng = batch_rng(self.seed, "alignment-regions")
+            regions = select_regions(self.config.groups, catalog, region_rng)
+        except Exception:
+            if staging_dir is not None:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            if generated_path is not None:
+                generated_path.unlink(missing_ok=True)
+            raise
+        region_by_group = {region.group_id: region for region in regions}
         requests = [
             RegionRequest(
                 key=region.group_id,
@@ -75,12 +143,17 @@ class AlignmentService:
         ]
 
         group_specs = {group.group_id: group for group in self.config.groups}
+        group_indexes = {
+            group.group_id: index for index, group in enumerate(self.config.groups)
+        }
         group_rngs: dict[str, random.Random] = {
             group.group_id: batch_rng(self.seed, f"group:{group.group_id}")
             for group in self.config.groups
         }
 
         spools: dict[str, IO[str]] = {}
+        reports: dict[str, AlignmentGroupReport] = {}
+        aligned_files: list[tuple[Path, Path]] = []
         done = 0
         total = self.config.total_sequences
         seen_groups: set[str] = set()
@@ -99,13 +172,16 @@ class AlignmentService:
             ):
                 group = group_specs[reference.key]
                 seen_groups.add(group.group_id)
-                plan = create_variation_plan(
+                variation = create_variation_plan(
                     reference.sequence,
                     group,
                     group.proportion,
                     group_rngs[group.group_id],
                 )
                 rng = group_rngs[group.group_id]
+                store_queries = staging_dir is not None or report_path is not None
+                queries: list[GeneratedQuery] = []
+
                 for sequence_index in range(group.count):
                     gaps = plan_gaps(
                         len(reference.sequence),
@@ -115,30 +191,96 @@ class AlignmentService:
                     )
                     query = assemble_query(
                         reference.sequence,
-                        plan,
+                        variation,
                         gaps,
                         sequence_index,
                     )
-                    entry = FastaEntry(
-                        identifier=self._identifier(group, sequence_index),
-                        sequence=query.sequence,
-                        description=self._description(
-                            group,
-                            reference,
-                            sequence_index,
-                            query.observed_identity,
-                            query.observed_gap_fraction,
-                            query.length,
-                        ),
+                    identifier = self._identifier(group, sequence_index)
+                    description = self._description(
+                        group,
+                        reference,
+                        sequence_index,
+                        query.observed_identity,
+                        query.observed_gap_fraction,
+                        query.length,
                     )
                     spools[group.group_id].write(
-                        format_fasta_entry(entry, self.config.seq_wrap)
+                        format_fasta_entry(
+                            FastaEntry(
+                                identifier=identifier,
+                                sequence=query.sequence,
+                                description=description,
+                            ),
+                            self.config.seq_wrap,
+                        )
                     )
+                    if store_queries:
+                        queries.append(
+                            GeneratedQuery(
+                                sequence_index=sequence_index,
+                                identifier=identifier,
+                                description=description,
+                                ungapped_sequence=query.sequence,
+                                gap_plan=gaps,
+                                observed_identity=query.observed_identity,
+                                observed_gap_fraction=query.observed_gap_fraction,
+                            )
+                        )
                     done += 1
                     if progress is not None:
                         progress(done, total)
 
-            missing = [group.group_id for group in self.config.groups if group.group_id not in seen_groups]
+                group_region = region_by_group[group.group_id]
+                if staging_dir is not None and aligned_dir is not None:
+                    filename = self._aligned_filename(
+                        group_indexes[group.group_id],
+                        group.group_id,
+                    )
+                    staged_path = staging_dir / filename
+                    reference_row = None
+                    if include_reference:
+                        reference_row = AlignedRow(
+                            identifier=f"{group.group_id}_reference",
+                            description=(
+                                f"[group={group.group_id}] "
+                                f"[locus={self._locus(group_region)}] "
+                                "[reference=true]"
+                            ),
+                            sequence="",
+                        )
+                    with text_writer(staged_path) as output:
+                        for row in build_alignment_rows(
+                            reference.sequence,
+                            variation,
+                            queries,
+                            reference_row=reference_row,
+                        ):
+                            output.write(
+                                format_fasta_entry(
+                                    FastaEntry(
+                                        identifier=row.identifier,
+                                        sequence=row.sequence,
+                                        description=row.description,
+                                    ),
+                                    self.config.seq_wrap,
+                                )
+                            )
+                    aligned_files.append((staged_path, aligned_dir / filename))
+
+                if report_path is not None:
+                    reports[group.group_id] = build_group_report(
+                        group,
+                        group_region,
+                        reference.sequence,
+                        variation,
+                        queries,
+                    )
+
+            missing = [
+                group.group_id
+                for group in self.config.groups
+                if group.group_id not in seen_groups
+            ]
             if missing:
                 raise ConfigError(
                     "Regions were not generated for groups: " + ", ".join(missing)
@@ -150,12 +292,29 @@ class AlignmentService:
                     spool.seek(0)
                     shutil.copyfileobj(spool, output)
 
+            if report_path is not None:
+                ordered_reports = [
+                    reports[group.group_id] for group in self.config.groups
+                ]
+                write_lines(
+                    format_alignment_report(self.seed, ordered_reports),
+                    report_path,
+                )
+
+            if staging_dir is not None:
+                for staged_path, final_path in aligned_files:
+                    os.replace(staged_path, final_path)
+                shutil.rmtree(staging_dir, ignore_errors=True)
+                staging_dir = None
+
             if generated_temp is not None and genome_output is not None:
                 os.replace(generated_temp, genome_output)
                 generated_temp = None
         finally:
             for spool in spools.values():
                 spool.close()
+            if staging_dir is not None:
+                shutil.rmtree(staging_dir, ignore_errors=True)
             if generated_temp is not None:
                 Path(generated_temp).unlink(missing_ok=True)
 
@@ -163,6 +322,8 @@ class AlignmentService:
             seed=self.seed,
             genome_path=genome_output if genome_output is not None else None,
             sequences_path=sequences_output if isinstance(sequences_output, Path) else None,
+            aligned_dir=aligned_dir if staging_dir is None else None,
+            report_path=report_path if isinstance(report_path, Path) else None,
             total_sequences=total,
         )
 
@@ -214,9 +375,18 @@ class AlignmentService:
             raise
         return temporary_path, temporary_path
 
+    @staticmethod
+    def _locus(region: GroupRegion) -> str:
+        return f"{region.contig}:{region.start + 1}-{region.end}"
+
     def _identifier(self, group: GroupSpec, sequence_index: int) -> str:
         suffix = str(sequence_index + 1).rjust(self.config.id_padding, "0")
         return f"{group.group_id}_{suffix}"
+
+    @staticmethod
+    def _aligned_filename(index: int, group_id: str) -> str:
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", group_id).strip("._-") or "group"
+        return f"{index + 1:03d}_{safe}.aligned.fa"
 
     def _description(
         self,
@@ -227,7 +397,14 @@ class AlignmentService:
         observed_gap_fraction: float,
         length: int,
     ) -> str:
-        locus = f"{reference.contig}:{reference.start + 1}-{reference.end}"
+        locus = self._locus(
+            GroupRegion(
+                group_id=group.group_id,
+                contig=reference.contig,
+                start=reference.start,
+                end=reference.end,
+            )
+        )
         return " ".join(
             [
                 f"[group={group.group_id}]",
@@ -250,11 +427,17 @@ def generate_alignments(
     genome_input: Path | None = None,
     genome_output: Path | None = None,
     sequences_output: Path | IO[str] | None = None,
+    aligned_dir: Path | None = None,
+    report_path: Path | IO[str] | None = None,
+    include_reference: bool = True,
     progress: ProgressCallback | None = None,
 ) -> AlignmentResult:
     return AlignmentService(config, seed=seed).generate(
         genome_input=genome_input,
         genome_output=genome_output,
         sequences_output=sequences_output,
+        aligned_dir=aligned_dir,
+        report_path=report_path,
+        include_reference=include_reference,
         progress=progress,
     )
