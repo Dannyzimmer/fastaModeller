@@ -49,6 +49,7 @@ def cli() -> None:
 )
 @click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
 @click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
+@click.option("--progress", is_flag=True, default=False, help="Emit progress lines to stderr.")
 def generate(
     config_path: TextIO,
     output: Path | None,
@@ -56,6 +57,7 @@ def generate(
     only_report: bool,
     seed: int | None,
     quiet: bool,
+    progress: bool,
 ) -> None:
     """Generate a FASTA file from CONFIG_PATH (use '-' for stdin)."""
     if report is not None and only_report:
@@ -63,8 +65,13 @@ def generate(
 
     try:
         config = ConfigLoader(config_path).load()
+        progress_callback = _progress_callback(progress)
+        if progress_callback is not None:
+            click.echo("PHASE\tgenerating_sequences", err=True)
         if only_report:
-            result = generate_to_files(config, seed=seed)
+            result = generate_to_files(
+                config, seed=seed, progress=progress_callback
+            )
             assert result is not None
             for line in format_report(result):
                 click.echo(line)
@@ -79,6 +86,7 @@ def generate(
             seed=seed,
             fasta_path=fasta_target,
             report_path=report,
+            progress=progress_callback,
         )
         if result is not None and not quiet:
             click.echo(f"Seed: {result.seed}", err=True)
@@ -158,6 +166,7 @@ def catalog(genome: Path, as_json: bool) -> None:
 )
 @click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
 @click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
+@click.option("--progress", is_flag=True, default=False, help="Emit progress lines to stderr.")
 def alignments(
     config_path: TextIO,
     genome_input: Path | None,
@@ -168,11 +177,26 @@ def alignments(
     no_reference: bool,
     seed: int | None,
     quiet: bool,
+    progress: bool,
 ) -> None:
     """Generate synthetic sequences against a genome/proteome."""
     try:
         config = AlignmentConfigLoader(config_path).load()
         report_target = sys.stdout if report is not None and str(report) == "-" else report
+        progress_callback = _progress_callback(progress)
+        if progress_callback is not None:
+            click.echo("PHASE\tpreparing_reference", err=True)
+            phase = {"value": "preparing_reference"}
+
+            def alignment_progress(done: int, total: int) -> None:
+                if phase["value"] != "generating_queries":
+                    phase["value"] = "generating_queries"
+                    click.echo("PHASE\tgenerating_queries", err=True)
+                progress_callback(done, total)
+
+            alignment_callback = alignment_progress
+        else:
+            alignment_callback = None
         result = generate_alignments(
             config,
             seed=seed,
@@ -182,6 +206,7 @@ def alignments(
             aligned_dir=aligned_dir,
             report_path=report_target,
             include_reference=not no_reference,
+            progress=alignment_callback,
         )
     except FastaModellerError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -218,6 +243,21 @@ def template_alignments(directory: Path) -> None:
         "alignment_config_template.json",
         directory / "alignment_config.json",
     )
+
+
+def _progress_callback(enabled: bool):
+    if not enabled:
+        return None
+
+    last = [0]
+
+    def report(done: int, total: int) -> None:
+        step = max(1, total // 100) if total else 1
+        if done >= total or done - last[0] >= step:
+            click.echo(f"PROGRESS\t{done}\t{total}", err=True)
+            last[0] = done
+
+    return report
 
 
 def _write_template(resource_name: str, output_file: Path) -> None:

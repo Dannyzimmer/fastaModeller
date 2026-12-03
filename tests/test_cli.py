@@ -189,3 +189,38 @@ def test_seed_zero_reproducible(write_config, tmp_path):
     assert runner.invoke(cli, ["generate", str(path), "-o", str(first), "-s", "0", "-q"]).exit_code == 0
     assert runner.invoke(cli, ["generate", str(path), "-o", str(second), "-s", "0", "-q"]).exit_code == 0
     assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
+
+
+def test_generate_progress_lines(write_config):
+    runner = CliRunner()
+    path = write_config(base_config())
+    result = runner.invoke(
+        cli, ["generate", str(path), "--progress", "-q"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "PHASE\tgenerating_sequences" in result.stderr
+    assert "PROGRESS\t1\t2" in result.stderr
+    assert "PROGRESS\t2\t2" in result.stderr
+
+
+def test_alignments_progress_lines(write_config, tmp_path):
+    runner = CliRunner()
+    path = write_config(alignment_config(), name="alignment.json")
+    result = runner.invoke(
+        cli,
+        [
+            "alignments",
+            str(path),
+            "--genome-out",
+            str(tmp_path / "genome.fa"),
+            "--sequences-out",
+            str(tmp_path / "queries.fa"),
+            "--progress",
+            "-q",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "PHASE\tpreparing_reference" in result.stderr
+    assert "PHASE\tgenerating_queries" in result.stderr
+    assert "PROGRESS\t1\t2" in result.stderr
+    assert "PROGRESS\t2\t2" in result.stderr

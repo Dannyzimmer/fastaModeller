@@ -66,6 +66,13 @@ fastamodeller generate - -o output.fasta -r report.txt -q < config.json
 # Validate without generating.
 fastamodeller validate config.json
 
+# Emit machine-readable progress lines on stderr for GUI integrations.
+fastamodeller generate config.json --progress -q
+# PHASE<TAB>generating_sequences
+# PROGRESS<TAB>1<TAB>10
+# PROGRESS<TAB>2<TAB>10
+# ...
+
 # Create a template.
 fastamodeller template ./examples
 ```
@@ -121,6 +128,12 @@ fastamodeller alignments alignment_config.json \
 fastamodeller alignments alignment_config.json \
   --genome-input genome.fa \
   --sequences-out queries.fa
+
+# Emit progress phases and sequence counters for GUI integrations.
+fastamodeller alignments alignment_config.json \
+  --genome-out genome.fa \
+  --sequences-out queries.fa \
+  --progress -q
 
 # Omit the reference row from aligned FASTA files.
 fastamodeller alignments alignment_config.json \
@@ -232,6 +245,9 @@ The alias `fastaModeller` is also installed for backwards compatibility.
 
 Use `-q/--quiet` to suppress the seed notice. The seed is always included in
 the report.
+
+The `--progress` option writes `PHASE` and `PROGRESS` lines to `stderr`; it
+does not change FASTA or report output.
 
 ## Configuration format
 
