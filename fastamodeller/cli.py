@@ -10,6 +10,8 @@ from typing import TextIO
 import click
 
 from . import __version__
+from .alignment.loader import AlignmentConfigLoader
+from .alignment.service import generate_alignments
 from .config.loader import ConfigLoader
 from .errors import FastaModellerError
 from .generation.service import generate_to_files
@@ -96,14 +98,83 @@ def validate(config_path: TextIO) -> None:
     )
 
 
+@cli.command("alignments")
+@click.argument("config_path", type=click.File("r", encoding="utf-8"))
+@click.option(
+    "--genome-input",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Use this genome/proteome FASTA instead of generating one.",
+)
+@click.option(
+    "--genome-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write the generated genome/proteome to this file.",
+)
+@click.option(
+    "--sequences-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    required=True,
+    help="Write the generated query sequences to this file.",
+)
+@click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
+@click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
+def alignments(
+    config_path: TextIO,
+    genome_input: Path | None,
+    genome_out: Path | None,
+    sequences_out: Path,
+    seed: int | None,
+    quiet: bool,
+) -> None:
+    """Generate synthetic sequences against a genome/proteome."""
+    try:
+        config = AlignmentConfigLoader(config_path).load()
+        result = generate_alignments(
+            config,
+            seed=seed,
+            genome_input=genome_input,
+            genome_output=genome_out,
+            sequences_output=sequences_out,
+        )
+    except FastaModellerError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not quiet:
+        click.echo(f"Seed: {result.seed}", err=True)
+
+
+@cli.command("validate-alignments")
+@click.argument("config_path", type=click.File("r", encoding="utf-8"))
+def validate_alignments(config_path: TextIO) -> None:
+    """Validate an alignment configuration without generating sequences."""
+    try:
+        config = AlignmentConfigLoader(config_path).load()
+    except FastaModellerError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(
+        f"Alignment configuration is valid: molecule={config.molecule}, "
+        f"groups={len(config.groups)}, sequences={config.total_sequences}"
+    )
+
+
 @cli.command("template")
 @click.argument("directory", type=click.Path(exists=True, file_okay=False, path_type=Path))
 def template(directory: Path) -> None:
     """Create a configuration template in DIRECTORY."""
-    template_path = files("fastamodeller").joinpath("resources").joinpath(
-        "config_template.json"
+    _write_template("config_template.json", directory / "fasta_config.json")
+
+
+@cli.command("template-alignments")
+@click.argument("directory", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def template_alignments(directory: Path) -> None:
+    """Create an alignment configuration template in DIRECTORY."""
+    _write_template(
+        "alignment_config_template.json",
+        directory / "alignment_config.json",
     )
-    output_file = directory / "fasta_config.json"
+
+
+def _write_template(resource_name: str, output_file: Path) -> None:
+    template_path = files("fastamodeller").joinpath("resources").joinpath(resource_name)
     try:
         output_file.write_bytes(template_path.read_bytes())
     except OSError as exc:

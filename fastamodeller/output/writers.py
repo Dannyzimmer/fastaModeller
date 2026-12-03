@@ -8,6 +8,7 @@ import sys
 import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
@@ -72,9 +73,28 @@ def sequence_id(base_id: str, index: int, padding: int) -> str:
 
 
 def format_fasta_record(record: SequenceRecord, padding: int, wrap: int | None) -> str:
-    header = f">{sequence_id(record.base_id, record.index, padding)} [length={len(record.sequence)}]"
-    wrapped = wrap_sequence(record.sequence, wrap)
-    return f"{header}\n{wrapped}\n"
+    entry = FastaEntry(
+        identifier=sequence_id(record.base_id, record.index, padding),
+        description=f"[length={len(record.sequence)}]",
+        sequence=record.sequence,
+    )
+    return format_fasta_entry(entry, wrap)
+
+
+@dataclass(frozen=True)
+class FastaEntry:
+    """A generic FASTA entry with free-form NCBI-style metadata."""
+
+    identifier: str
+    sequence: str
+    description: str = ""
+
+
+def format_fasta_entry(entry: FastaEntry, wrap: int | None) -> str:
+    header = f">{entry.identifier}"
+    if entry.description:
+        header += f" {entry.description}"
+    return f"{header}\n{wrap_sequence(entry.sequence, wrap)}\n"
 
 
 def write_lines(lines: Iterable[str], target: Path | str | IO[str] | None) -> None:

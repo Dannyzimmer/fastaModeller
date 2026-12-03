@@ -71,6 +71,13 @@ def test_template_command(tmp_path):
     assert (tmp_path / "fasta_config.json").exists()
 
 
+def test_alignment_template_command(tmp_path):
+    runner = CliRunner()
+    result = runner.invoke(cli, ["template-alignments", str(tmp_path)])
+    assert result.exit_code == 0
+    assert (tmp_path / "alignment_config.json").exists()
+
+
 def test_generate_from_stdin():
     runner = CliRunner()
     result = runner.invoke(
@@ -88,6 +95,82 @@ def test_validate_from_stdin():
     result = runner.invoke(cli, ["validate", "-"], input=json.dumps(base_config()))
     assert result.exit_code == 0
     assert "Configuration is valid" in result.stdout
+
+
+def alignment_config():
+    return {
+        "molecule": "dna",
+        "seed": 3,
+        "genome": {
+            "source": "generate",
+            "sequences": [
+                {"base_id": "chr", "generate": 1, "min_len": 500, "max_len": 500}
+            ],
+        },
+        "groups": [
+            {
+                "id": "G",
+                "count": 2,
+                "region_len": {"min": 50, "max": 80},
+                "identity": 0.9,
+                "gap_rate": 0.02,
+                "gap_length": {"min": 1, "max": 3, "mean": 2},
+                "variable_positions": 0.05,
+            }
+        ],
+    }
+
+
+def test_alignments_command(write_config, tmp_path):
+    runner = CliRunner()
+    path = write_config(alignment_config(), name="alignment.json")
+    genome = tmp_path / "genome.fa"
+    queries = tmp_path / "queries.fa"
+    result = runner.invoke(
+        cli,
+        [
+            "alignments",
+            str(path),
+            "--genome-out",
+            str(genome),
+            "--sequences-out",
+            str(queries),
+            "-q",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert genome.exists()
+    assert queries.read_text(encoding="utf-8").startswith(">G_0001")
+
+
+def test_alignments_from_stdin(tmp_path):
+    runner = CliRunner()
+    genome = tmp_path / "genome.fa"
+    queries = tmp_path / "queries.fa"
+    config = json.loads(json.dumps(alignment_config()))
+    result = runner.invoke(
+        cli,
+        [
+            "alignments",
+            "-",
+            "--genome-out",
+            str(genome),
+            "--sequences-out",
+            str(queries),
+            "-q",
+        ],
+        input=json.dumps(config),
+    )
+    assert result.exit_code == 0, result.output
+    assert queries.exists()
+
+
+def test_validate_alignments_command(write_config):
+    runner = CliRunner()
+    path = write_config(alignment_config(), name="alignment.json")
+    result = runner.invoke(cli, ["validate-alignments", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "Alignment configuration is valid" in result.stdout
 
 
 def test_seed_zero_reproducible(write_config, tmp_path):

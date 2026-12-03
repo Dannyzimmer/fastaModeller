@@ -1,7 +1,14 @@
 """fastaModeller: random FASTA sequence generation from JSON configuration."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
+from .alignment import (  # noqa: E402
+    AlignmentConfig,
+    AlignmentConfigLoader,
+    AlignmentResult,
+    AlignmentService,
+    generate_alignments,
+)
 from .config import (  # noqa: E402
     Composition,
     Config,
@@ -27,6 +34,10 @@ from .reporting import format_report  # noqa: E402
 
 __all__ = [
     "__version__",
+    "AlignmentConfig",
+    "AlignmentConfigLoader",
+    "AlignmentResult",
+    "AlignmentService",
     "Composition",
     "Config",
     "ConfigError",
@@ -40,6 +51,7 @@ __all__ = [
     "SequenceSpec",
     "SequenceType",
     "format_report",
+    "generate_alignments",
     "generate_to_files",
     "get_sequence_type",
     "resolve_seed",

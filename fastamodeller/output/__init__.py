@@ -1,5 +1,7 @@
 from .writers import (
+    FastaEntry,
     atomic_text_writer,
+    format_fasta_entry,
     format_fasta_record,
     sequence_id,
     text_writer,
@@ -9,7 +11,9 @@ from .writers import (
 )
 
 __all__ = [
+    "FastaEntry",
     "atomic_text_writer",
+    "format_fasta_entry",
     "format_fasta_record",
     "sequence_id",
     "text_writer",

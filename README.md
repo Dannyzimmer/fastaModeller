@@ -25,6 +25,9 @@ small Python library.
   incremental report.
 - Reports include composition, GC content for nucleic acids, ambiguous
   fraction, insert mutations/gaps and repeat counts.
+- Synthetic alignments against a generated or existing genome/proteome, with
+  configurable identity, gap rate, gap lengths and within-group variable
+  positions.
 
 ## Installation
 
@@ -64,6 +67,96 @@ fastamodeller validate config.json
 # Create a template.
 fastamodeller template ./examples
 ```
+
+## Synthetic alignments
+
+The `alignments` command generates query sequences that are homologous to one
+or more loci of a genome or proteome.
+
+```bash
+# Generate a genome and the query sequences.
+fastamodeller alignments alignment_config.json \
+  --genome-out genome.fa \
+  --sequences-out queries.fa
+
+# Use an existing genome/proteome.
+fastamodeller alignments alignment_config.json \
+  --genome-input genome.fa \
+  --sequences-out queries.fa
+
+# Validate an alignment configuration.
+fastamodeller validate-alignments alignment_config.json
+
+# Create an alignment configuration template.
+fastamodeller template-alignments ./examples
+```
+
+Alignment configuration example:
+
+```json
+{
+    "molecule": "dna",
+    "seed": 42,
+    "id_padding": 4,
+    "seq_wrap": 70,
+    "genome": {
+        "source": "generate",
+        "sequences": [
+            {
+                "base_id": "chr1",
+                "generate": 1,
+                "min_len": 100000,
+                "max_len": 100000,
+                "proportion": {"A": 0.25, "T": 0.25, "C": 0.25, "G": 0.25}
+            }
+        ]
+    },
+    "groups": [
+        {
+            "id": "G1",
+            "count": 5,
+            "region_len": {"min": 1000, "max": 2000},
+            "identity": 0.95,
+            "gap_rate": 0.02,
+            "indel_deletion_fraction": 0.5,
+            "gap_length": {"min": 1, "max": 10, "mean": 3},
+            "variable_positions": 0.01,
+            "proportion": {"A": 0.25, "T": 0.25, "C": 0.25, "G": 0.25}
+        }
+    ]
+}
+```
+
+For an existing genome/proteome, replace `genome` with:
+
+```json
+"genome": {"source": "fasta", "path": "genome.fa"}
+```
+
+Each group uses one shared reference locus. If `locus` is provided, its
+coordinates take priority over `region_len`:
+
+```json
+"locus": {"contig": "chr1", "start": 1001, "end": 2000}
+```
+
+The generated query FASTA contains ungapped sequences. Headers include
+NCBI-style metadata:
+
+```text
+>G1_0001 [group=G1] [locus=chr1:1001-2000] [sequence=1] [identity_target=0.9500] [identity_observed=0.9520] [gap_rate_target=0.0200] [gap_rate_observed=0.0198] [variable_positions=0.0100] [length=1240]
+```
+
+- `identity` is the expected fraction of non-gap reference positions that
+  match the reference.
+- `variable_positions` is the fraction of reference columns that are
+  polymorphic within the group; gaps are excluded.
+- `gap_rate` is the expected fraction of alignment columns occupied by gaps.
+- `indel_deletion_fraction` splits gaps between deletions and insertions
+  (`0.5` means 50/50).
+- `gap_length` controls the minimum, maximum and average length of each gap.
+- The genome is never loaded completely into memory: the FASTA is cataloged in
+  a first pass and regions are extracted in a second streaming pass.
 
 `python -m fastamodeller` is equivalent to the `fastamodeller` command.
 The alias `fastaModeller` is also installed for backwards compatibility.
@@ -203,6 +296,7 @@ files are written atomically.
 fastamodeller/
   config/      # immutable models, alphabets, composition, loader, validation
   generation/  # RNG, mutation, repeats, inserts, assembly, service
+  alignment/   # FASTA catalog/streaming, loci, gaps, variation, assembly
   reporting/   # incremental statistics and text formatting
   output/      # atomic FASTA/report/config writers
   cli.py       # Click commands
@@ -219,7 +313,7 @@ and reporting code contains no DNA-specific conditions.
 python -m pip install -e ".[dev]"
 python -m pytest
 python -m ruff check fastamodeller tests fastaModeller.py deploy.py
-python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
+python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/alignment fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
 ```
 
 To build, inspect and publish a release:

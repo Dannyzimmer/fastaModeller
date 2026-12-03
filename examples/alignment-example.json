@@ -1,0 +1,31 @@
+{
+    "molecule": "dna",
+    "seed": 42,
+    "id_padding": 4,
+    "seq_wrap": 70,
+    "genome": {
+        "source": "generate",
+        "sequences": [
+            {
+                "base_id": "chr1",
+                "generate": 1,
+                "min_len": 100000,
+                "max_len": 100000,
+                "proportion": {"A": 0.25, "T": 0.25, "C": 0.25, "G": 0.25}
+            }
+        ]
+    },
+    "groups": [
+        {
+            "id": "G1",
+            "count": 5,
+            "region_len": {"min": 1000, "max": 2000},
+            "identity": 0.95,
+            "gap_rate": 0.02,
+            "indel_deletion_fraction": 0.5,
+            "gap_length": {"min": 1, "max": 10, "mean": 3},
+            "variable_positions": 0.01,
+            "proportion": {"A": 0.25, "T": 0.25, "C": 0.25, "G": 0.25}
+        }
+    ]
+}

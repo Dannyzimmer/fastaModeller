@@ -80,7 +80,7 @@ PROTEIN = SequenceType(
     frozenset("ACDEFGHIKLMNPQRSTVWY"),
     PROTEIN_AMBIGUOUS,
     nucleic=False,
-    extra=frozenset("UO"),
+    extra=frozenset("UO*"),
 )
 
 _SEQUENCE_TYPES = {sequence_type.name: sequence_type for sequence_type in (DNA, RNA, PROTEIN)}

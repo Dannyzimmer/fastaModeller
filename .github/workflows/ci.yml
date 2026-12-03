@@ -24,7 +24,7 @@ jobs:
       - name: Lint
         run: python -m ruff check fastamodeller tests fastaModeller.py deploy.py
       - name: Types
-        run: python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
+        run: python -m mypy fastamodeller/config fastamodeller/generation fastamodeller/alignment fastamodeller/reporting fastamodeller/output fastamodeller/cli.py
       - name: Tests
         run: python -m pytest
 
