@@ -1,6 +1,6 @@
 """fastaModeller: random FASTA sequence generation from JSON configuration."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 from .alignment import (  # noqa: E402
     AlignmentConfig,

@@ -29,7 +29,7 @@ class FastaCatalog:
         self._by_name = {contig.name: contig for contig in contigs}
 
     @classmethod
-    def scan(cls, path: Path) -> FastaCatalog:
+    def scan(cls, path: Path, *, allow_empty: bool = False) -> FastaCatalog:
         contigs: list[ContigInfo] = []
         seen: set[str] = set()
         current_name: str | None = None
@@ -65,14 +65,28 @@ class FastaCatalog:
         if not contigs:
             raise ConfigError(f"Genome FASTA '{path}' does not contain any contigs")
         empty = [contig.name for contig in contigs if contig.length == 0]
-        if empty:
+        if empty and not allow_empty:
             raise ConfigError(
                 "Genome FASTA contains empty contigs: " + ", ".join(empty)
             )
         return cls(tuple(contigs))
 
+    @property
+    def total_length(self) -> int:
+        return sum(contig.length for contig in self.contigs)
+
     def names(self) -> tuple[str, ...]:
         return tuple(contig.name for contig in self.contigs)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "count": len(self.contigs),
+            "total_length": self.total_length,
+            "contigs": [
+                {"name": contig.name, "length": contig.length}
+                for contig in self.contigs
+            ],
+        }
 
     def length(self, name: str) -> int:
         try:

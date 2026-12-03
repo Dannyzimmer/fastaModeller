@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from importlib.resources import files
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import TextIO
 import click
 
 from . import __version__
+from .alignment.fasta_catalog import FastaCatalog
 from .alignment.loader import AlignmentConfigLoader
 from .alignment.service import generate_alignments
 from .config.loader import ConfigLoader
@@ -96,6 +98,28 @@ def validate(config_path: TextIO) -> None:
         f"Configuration is valid: molecule={config.molecule}, "
         f"batches={len(config.sequences)}, sequences={config.total_sequences}"
     )
+
+
+@cli.command("catalog")
+@click.argument(
+    "genome",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output JSON.")
+def catalog(genome: Path, as_json: bool) -> None:
+    """List contig names and lengths from a FASTA genome or proteome."""
+    try:
+        catalog_data = FastaCatalog.scan(genome, allow_empty=True)
+    except FastaModellerError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if as_json:
+        click.echo(json.dumps(catalog_data.to_dict(), indent=2, ensure_ascii=False))
+        return
+
+    click.echo("name\tlength")
+    for contig in catalog_data.contigs:
+        click.echo(f"{contig.name}\t{contig.length}")
 
 
 @cli.command("alignments")

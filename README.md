@@ -70,6 +70,35 @@ fastamodeller validate config.json
 fastamodeller template ./examples
 ```
 
+## Catalog
+
+`catalog` lists the contig names and lengths of an existing genome or proteome
+FASTA without loading the sequences into memory.
+
+```bash
+# TSV: name<TAB>length
+fastamodeller catalog genome.fa
+
+# JSON with count, total_length and contigs
+fastamodeller catalog genome.fa --json
+```
+
+Example JSON:
+
+```json
+{
+  "count": 2,
+  "total_length": 491149951,
+  "contigs": [
+    {"name": "chr1", "length": 248956422},
+    {"name": "chr2", "length": 242193529}
+  ]
+}
+```
+
+The JSON keeps the original FASTA order. Contigs with no sequence are listed
+with length `0`; the alignment workflow still rejects them.
+
 ## Synthetic alignments
 
 The `alignments` command generates query sequences that are homologous to one
