@@ -4,8 +4,8 @@
 [![Python](https://img.shields.io/pypi/pyversions/fastamodeller.svg)](https://pypi.org/project/fastamodeller/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Generate random DNA, RNA or protein sequences in FASTA format from a JSON
-configuration file.
+Generate random DNA, RNA or protein sequences in FASTA format and synthetic
+FASTQ reads from JSON configurations.
 
 `fastaModeller` is a command-line tool, but the same engine is available as a
 small Python library.
@@ -30,6 +30,7 @@ small Python library.
   positions.
 - Per-group gapped FASTA output and tabular alignment reports with target and
   observed metrics.
+- Single-end and paired-end FASTQ output with configurable quality profiles.
 
 ## Installation
 
@@ -375,6 +376,58 @@ Exit codes: `0` success, `1` configuration or generation error, `2` command
 usage error. Errors are written to stderr. FASTA, report and configuration
 files are written atomically.
 
+## FASTQ output
+
+FASTQ can be produced alongside FASTA or from an existing FASTA file.
+
+```bash
+# Single-end FASTQ from generated sequences
+fastamodeller generate config.json --fastq-out reads.fastq.gz
+
+# Paired-end FASTQ
+fastamodeller generate config.json \
+  --fastq-out reads_R1.fastq.gz \
+  --fastq-r2-out reads_R2.fastq.gz
+
+# FASTQ from alignment queries
+fastamodeller alignments config.json \
+  --genome-out genome.fa \
+  --sequences-out queries.fa \
+  --fastq-out queries.fastq.gz
+
+# Convert an existing FASTA
+fastamodeller fastq input.fa -o reads.fastq.gz --fastq-config fastq.json
+```
+
+Configure FASTQ generation with a `fastq` block:
+
+```json
+{
+  "fastq": {
+    "quality": {"mode": "constant", "value": 30},
+    "read_length": null,
+    "paired_end": false,
+    "pairs_per_sequence": 1,
+    "simulate_errors": false,
+    "encoding": "phred+33"
+  }
+}
+```
+
+- `read_length: null` writes one read per generated sequence.
+- A positive `read_length` splits single-end sequences into reads of that size.
+- For paired-end, `read_length` is required; `insert_size` supports `min`,
+  `max` and `mean`, and `pairs_per_sequence` controls how many pairs are emitted
+  per source sequence.
+- `R2` is the reverse complement of the fragment end.
+- Quality modes: `constant`, `profile`, `uniform` and `normal`.
+- `simulate_errors: true` applies quality-driven errors only to FASTQ. A
+  warning is printed; FASTA, genome and aligned outputs remain error-free.
+- `.fastq.gz` outputs are gzip-compressed and written atomically.
+
+The standalone `fastq` command supports `--molecule dna|rna`, `--r2-out` and
+`--fastq-config`.
+
 ## Architecture
 
 ```text
@@ -382,6 +435,7 @@ fastamodeller/
   config/      # immutable models, alphabets, composition, loader, validation
   generation/  # RNG, mutation, repeats, inserts, assembly, service
   alignment/   # FASTA catalog/streaming, loci, gaps, variation, rows, report
+  fastq/       # quality models, error simulation and FASTQ writers
   reporting/   # incremental statistics and text formatting
   output/      # atomic FASTA/report/config writers
   cli.py       # Click commands

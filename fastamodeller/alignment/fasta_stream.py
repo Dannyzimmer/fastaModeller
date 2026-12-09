@@ -33,6 +33,68 @@ class ReferenceSlice:
     sequence: str
 
 
+@dataclass(frozen=True)
+class FastaRecord:
+    identifier: str
+    description: str
+    sequence: str
+
+
+def iter_fasta_records(
+    path: Path,
+    sequence_type: SequenceType,
+) -> Iterator[FastaRecord]:
+    """Iterate whole FASTA records while keeping one sequence in memory."""
+    current_id: str | None = None
+    current_description = ""
+    chunks: list[str] = []
+    seen: set[str] = set()
+
+    def make_record() -> FastaRecord:
+        if current_id is None:
+            raise ConfigError("FASTA record has no identifier")
+        sequence = "".join(chunks)
+        if not sequence:
+            raise ConfigError(f"FASTA record '{current_id}' is empty")
+        sequence_type.validate(sequence, context=f"FASTA record '{current_id}'")
+        return FastaRecord(current_id, current_description, sequence)
+
+    try:
+        with Path(path).open("r", encoding="utf-8") as file:
+            for line_number, raw_line in enumerate(file, start=1):
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.startswith(">"):
+                    if current_id is not None:
+                        yield make_record()
+                    header = line[1:].strip()
+                    if not header:
+                        raise ConfigError(f"FASTA header is empty at line {line_number}")
+                    parts = header.split(maxsplit=1)
+                    current_id = parts[0]
+                    current_description = parts[1] if len(parts) > 1 else ""
+                    if current_id in seen:
+                        raise ConfigError(
+                            f"Duplicate FASTA record '{current_id}' at line {line_number}"
+                        )
+                    seen.add(current_id)
+                    chunks = []
+                else:
+                    if current_id is None:
+                        raise ConfigError(
+                            f"FASTA sequence found before the first header at line {line_number}"
+                        )
+                    chunks.append(sequence_type.normalize(line))
+            if current_id is not None:
+                yield make_record()
+    except OSError as exc:
+        raise ConfigError(f"Could not read FASTA '{path}': {exc}") from exc
+
+    if not seen:
+        raise ConfigError(f"FASTA '{path}' does not contain any records")
+
+
 def iter_regions(
     path: Path,
     requests: list[RegionRequest],

@@ -25,6 +25,7 @@ from .errors import (  # noqa: E402
     GenerationError,
     OutputError,
 )
+from .fastq.models import FastqRecord, FastqSettings  # noqa: E402
 from .generation import (  # noqa: E402
     GenerationService,
     generate_to_files,
@@ -43,6 +44,8 @@ __all__ = [
     "ConfigError",
     "ConfigLoader",
     "FastaModellerError",
+    "FastqRecord",
+    "FastqSettings",
     "GenerationError",
     "GenerationService",
     "Insert",

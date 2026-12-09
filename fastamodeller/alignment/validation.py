@@ -20,6 +20,7 @@ from ..config.parsing import (
 )
 from ..config.validation import parse_sequence_spec
 from ..errors import ConfigError
+from ..fastq.validation import parse_fastq_settings
 from .models import (
     AlignmentConfig,
     GapLength,
@@ -201,6 +202,7 @@ def parse_alignment_config(raw: Any, *, base_dir: Path | None = None) -> Alignme
     mapping = as_mapping(raw, "configuration")
     sequence_type = get_sequence_type(mapping.get("molecule", "dna"))
     seed = parse_seed(mapping.get("seed", False))
+    fastq = parse_fastq_settings(mapping.get("fastq"))
     id_padding = as_int(mapping.get("id_padding", 4), "id_padding", minimum=0)
     seq_wrap = parse_seq_wrap(mapping.get("seq_wrap", 70))
     base_directory = base_dir or Path.cwd()
@@ -228,4 +230,5 @@ def parse_alignment_config(raw: Any, *, base_dir: Path | None = None) -> Alignme
         seq_wrap=seq_wrap,
         genome=genome,
         groups=tuple(groups),
+        fastq=fastq,
     )

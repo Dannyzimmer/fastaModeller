@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..errors import ConfigError
+from ..fastq.validation import parse_fastq_settings
 from .alphabets import SequenceType, get_sequence_type
 from .composition import Composition
 from .models import Config, Insert, Repeat, SequenceSpec
@@ -136,6 +137,7 @@ def parse_config(raw: Any) -> Config:
     id_padding = as_int(mapping.get("id_padding", 4), "id_padding", minimum=0)
     seq_wrap = parse_seq_wrap(mapping.get("seq_wrap", 70))
     seed = parse_seed(mapping.get("seed", False))
+    fastq = parse_fastq_settings(mapping.get("fastq"))
 
     sequences_raw = as_sequence(require(mapping, "sequences", "configuration"), "sequences")
     if not sequences_raw:
@@ -156,4 +158,5 @@ def parse_config(raw: Any) -> Config:
         seq_wrap=seq_wrap,
         seed=seed,
         sequences=tuple(sequences),
+        fastq=fastq,
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..fastq.models import FastqSettings
 from .alphabets import SequenceType
 from .composition import Composition
 
@@ -46,6 +47,7 @@ class Config:
     seq_wrap: int | None
     seed: int | None
     sequences: tuple[SequenceSpec, ...]
+    fastq: FastqSettings | None = None
 
     @property
     def molecule(self) -> str:
@@ -57,7 +59,7 @@ class Config:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to the JSON-compatible configuration format."""
-        return {
+        result = {
             "molecule": self.sequence_type.name,
             "id_padding": self.id_padding,
             "seq_wrap": self.seq_wrap if self.seq_wrap is not None else False,
@@ -94,3 +96,6 @@ class Config:
                 for spec in self.sequences
             ],
         }
+        if self.fastq is not None:
+            result["fastq"] = self.fastq.to_dict()
+        return result

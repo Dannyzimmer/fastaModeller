@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import IO
 
 from ..errors import ConfigError
+from ..fastq.models import FastqSettings, default_fastq_settings
+from ..fastq.service import FastqReadGenerator
+from ..fastq.writer import FastqOutput
 from ..generation.rng import batch_rng, resolve_seed
 from ..generation.service import generate_to_files
 from ..output.writers import (
@@ -45,6 +48,8 @@ class AlignmentResult:
     sequences_path: Path | None
     aligned_dir: Path | None
     report_path: Path | None
+    fastq_path: Path | None
+    fastq_r2_path: Path | None
     total_sequences: int
 
 
@@ -63,6 +68,9 @@ class AlignmentService:
         sequences_output: Path | IO[str] | None = None,
         aligned_dir: Path | None = None,
         report_path: Path | IO[str] | None = None,
+        fastq_output: Path | None = None,
+        fastq_r2_output: Path | None = None,
+        fastq_settings: FastqSettings | None = None,
         include_reference: bool = True,
         progress: ProgressCallback | None = None,
     ) -> AlignmentResult:
@@ -99,6 +107,48 @@ class AlignmentService:
             if genome_output is not None and aligned_dir == genome_output:
                 raise ConfigError("The aligned directory cannot be the genome output")
 
+        fastq_writer = None
+        fastq_r2_writer = None
+        fastq_generator = None
+        fastq_committed = False
+        if fastq_r2_output is not None and fastq_output is None:
+            raise ConfigError("A FASTQ R2 output requires a FASTQ R1 output")
+        if fastq_output is not None:
+            settings = fastq_settings or self.config.fastq or default_fastq_settings()
+            if not self.config.sequence_type.nucleic:
+                raise ConfigError("FASTQ generation is only supported for DNA or RNA")
+            if settings.paired_end and fastq_r2_output is None:
+                raise ConfigError("Paired-end FASTQ requires both R1 and R2 outputs")
+            if not settings.paired_end and fastq_r2_output is not None:
+                raise ConfigError("FASTQ R2 output requires paired_end=true")
+            for path, label in (
+                (fastq_output, "FASTQ R1"),
+                (fastq_r2_output, "FASTQ R2"),
+            ):
+                if path is None:
+                    continue
+                if path == source_path:
+                    raise ConfigError(f"{label} cannot overwrite the genome input")
+                if isinstance(sequences_output, Path) and path == sequences_output:
+                    raise ConfigError(f"{label} cannot overwrite the sequences output")
+                if isinstance(report_path, Path) and path == report_path:
+                    raise ConfigError(f"{label} cannot overwrite the report")
+                if genome_output is not None and path == genome_output:
+                    raise ConfigError(f"{label} cannot overwrite the genome output")
+            fastq_generator = FastqReadGenerator(settings, self.config.sequence_type)
+            fastq_writer = FastqOutput(fastq_output, settings)
+            if fastq_r2_output is not None:
+                fastq_r2_writer = FastqOutput(fastq_r2_output, settings)
+            try:
+                fastq_writer.open()
+                if fastq_r2_writer is not None:
+                    fastq_r2_writer.open()
+            except Exception:
+                fastq_writer.abort()
+                if fastq_r2_writer is not None:
+                    fastq_r2_writer.abort()
+                raise
+
         staging_dir: Path | None = None
         try:
             if aligned_dir is not None:
@@ -117,6 +167,10 @@ class AlignmentService:
                         f"Could not create aligned output directory '{aligned_dir}': {exc}"
                     ) from exc
         except Exception:
+            if fastq_writer is not None:
+                fastq_writer.abort()
+            if fastq_r2_writer is not None:
+                fastq_r2_writer.abort()
             if generated_path is not None:
                 generated_path.unlink(missing_ok=True)
             raise
@@ -128,6 +182,10 @@ class AlignmentService:
         except Exception:
             if staging_dir is not None:
                 shutil.rmtree(staging_dir, ignore_errors=True)
+            if fastq_writer is not None:
+                fastq_writer.abort()
+            if fastq_r2_writer is not None:
+                fastq_r2_writer.abort()
             if generated_path is not None:
                 generated_path.unlink(missing_ok=True)
             raise
@@ -226,6 +284,24 @@ class AlignmentService:
                                 observed_gap_fraction=query.observed_gap_fraction,
                             )
                         )
+                    if fastq_writer is not None and fastq_generator is not None:
+                        read_rng = batch_rng(
+                            self.seed,
+                            f"fastq:{group.group_id}:{sequence_index}",
+                        )
+                        for read in fastq_generator.reads(
+                            query.sequence,
+                            identifier,
+                            description,
+                            group.proportion,
+                            read_rng,
+                        ):
+                            if read.read_number == 2:
+                                if fastq_r2_writer is None:
+                                    raise ConfigError("Missing FASTQ R2 writer")
+                                fastq_r2_writer.write(read)
+                            else:
+                                fastq_writer.write(read)
                     done += 1
                     if progress is not None:
                         progress(done, total)
@@ -307,10 +383,22 @@ class AlignmentService:
                 shutil.rmtree(staging_dir, ignore_errors=True)
                 staging_dir = None
 
+            if fastq_writer is not None:
+                fastq_writer.commit()
+                fastq_committed = True
+            if fastq_r2_writer is not None:
+                fastq_r2_writer.commit()
+                fastq_committed = True
+
             if generated_temp is not None and genome_output is not None:
                 os.replace(generated_temp, genome_output)
                 generated_temp = None
         finally:
+            if not fastq_committed:
+                if fastq_writer is not None:
+                    fastq_writer.abort()
+                if fastq_r2_writer is not None:
+                    fastq_r2_writer.abort()
             for spool in spools.values():
                 spool.close()
             if staging_dir is not None:
@@ -324,6 +412,8 @@ class AlignmentService:
             sequences_path=sequences_output if isinstance(sequences_output, Path) else None,
             aligned_dir=aligned_dir if staging_dir is None else None,
             report_path=report_path if isinstance(report_path, Path) else None,
+            fastq_path=fastq_output,
+            fastq_r2_path=fastq_r2_output,
             total_sequences=total,
         )
 
@@ -429,6 +519,9 @@ def generate_alignments(
     sequences_output: Path | IO[str] | None = None,
     aligned_dir: Path | None = None,
     report_path: Path | IO[str] | None = None,
+    fastq_output: Path | None = None,
+    fastq_r2_output: Path | None = None,
+    fastq_settings: FastqSettings | None = None,
     include_reference: bool = True,
     progress: ProgressCallback | None = None,
 ) -> AlignmentResult:
@@ -438,6 +531,9 @@ def generate_alignments(
         sequences_output=sequences_output,
         aligned_dir=aligned_dir,
         report_path=report_path,
+        fastq_output=fastq_output,
+        fastq_r2_output=fastq_r2_output,
+        fastq_settings=fastq_settings,
         include_reference=include_reference,
         progress=progress,
     )

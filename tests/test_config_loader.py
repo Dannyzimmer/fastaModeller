@@ -231,3 +231,22 @@ def test_to_dict_roundtrip(load_config):
 def test_dna_and_rna_types():
     assert get_sequence_type("DNA") is DNA
     assert get_sequence_type("rna").nucleic
+
+def test_fastq_settings_roundtrip(load_config):
+    config = load_config(
+        {
+            "fastq": {
+                "quality": {"mode": "profile", "scores": [40, 39, 38]},
+                "read_length": 5,
+                "paired_end": True,
+                "insert_size": {"min": 10, "max": 20, "mean": 15},
+                "pairs_per_sequence": 2,
+                "simulate_errors": True,
+            },
+            "sequences": [
+                {"base_id": "A", "generate": 1, "min_len": 1, "max_len": 1}
+            ],
+        }
+    )
+    again = load_config(config.to_dict())
+    assert again.fastq == config.fastq

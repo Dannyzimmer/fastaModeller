@@ -1,6 +1,14 @@
 {
     "molecule": "dna",
     "seed": false,
+    "fastq": {
+        "quality": {"mode": "constant", "value": 30},
+        "read_length": null,
+        "paired_end": false,
+        "pairs_per_sequence": 1,
+        "simulate_errors": false,
+        "encoding": "phred+33"
+    },
     "id_padding": 4,
     "seq_wrap": 70,
     "genome": {

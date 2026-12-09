@@ -8,6 +8,7 @@ from pathlib import Path
 from ..config.alphabets import SequenceType
 from ..config.composition import Composition
 from ..config.models import Config, SequenceSpec
+from ..fastq.models import FastqSettings
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class AlignmentConfig:
     seq_wrap: int | None
     genome: GenomeSpec | None
     groups: tuple[GroupSpec, ...]
+    fastq: FastqSettings | None = None
 
     @property
     def molecule(self) -> str:

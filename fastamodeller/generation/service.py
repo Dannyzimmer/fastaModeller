@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import IO
 
 from ..config.models import Config, Insert, SequenceSpec
-from ..errors import GenerationError
-from ..output.writers import format_fasta_record, text_writer, write_config, write_lines
+from ..errors import ConfigError, GenerationError
+from ..fastq.models import FastqSettings, default_fastq_settings
+from ..fastq.service import FastqReadGenerator
+from ..fastq.writer import FastqOutput
+from ..output.writers import (
+    format_fasta_record,
+    sequence_id,
+    text_writer,
+    write_config,
+    write_lines,
+)
 from ..reporting.formatter import format_report
 from ..reporting.stats import BatchStats
 from .assembler import insert_blocks
@@ -160,38 +170,128 @@ def generate_to_files(
     *,
     seed: int | None = None,
     fasta_path: Path | str | IO[str] | None = None,
+    fastq_path: Path | str | None = None,
+    fastq_r2_path: Path | str | None = None,
+    fastq_settings: FastqSettings | None = None,
     report_path: Path | str | IO[str] | None = None,
     config_path: Path | str | IO[str] | None = None,
     progress: ProgressCallback | None = None,
 ) -> GenerationResult | None:
     """Generate outputs from *config*.
 
-    When only ``config_path`` is requested, generation is skipped. Otherwise
-    sequences are streamed to ``fasta_path`` (if any), statistics are
-    accumulated incrementally, and the report/config are written at the end.
+    Sequences are streamed to FASTA and/or FASTQ outputs. FASTA/report/config
+    outputs are optional; when only ``config_path`` is requested generation is
+    skipped.
     """
-    if config_path is not None and fasta_path is None and report_path is None:
+    if (
+        config_path is not None
+        and fasta_path is None
+        and fastq_path is None
+        and report_path is None
+    ):
         write_config(config, config_path)
         return None
 
+    if fastq_r2_path is not None and fastq_path is None:
+        raise ConfigError("A FASTQ R2 output requires a FASTQ R1 output")
+    fastq_path_obj = Path(fastq_path) if isinstance(fastq_path, (str, Path)) else None
+    fastq_r2_path_obj = (
+        Path(fastq_r2_path) if isinstance(fastq_r2_path, (str, Path)) else None
+    )
+    fasta_path_obj = Path(fasta_path) if isinstance(fasta_path, (str, Path)) else None
+    report_path_obj = Path(report_path) if isinstance(report_path, (str, Path)) else None
+    config_path_obj = Path(config_path) if isinstance(config_path, (str, Path)) else None
+    if fastq_path_obj is not None:
+        if fasta_path_obj == fastq_path_obj:
+            raise ConfigError("FASTQ output cannot overwrite the FASTA output")
+        if report_path_obj == fastq_path_obj or config_path_obj == fastq_path_obj:
+            raise ConfigError("FASTQ output cannot overwrite a text output")
+        if fastq_r2_path_obj == fastq_path_obj:
+            raise ConfigError("FASTQ R1 and R2 outputs must be different files")
+    if fastq_r2_path_obj is not None:
+        if fasta_path_obj == fastq_r2_path_obj:
+            raise ConfigError("FASTQ R2 output cannot overwrite the FASTA output")
+        if report_path_obj == fastq_r2_path_obj or config_path_obj == fastq_r2_path_obj:
+            raise ConfigError("FASTQ R2 output cannot overwrite a text output")
+    settings = None
+    if fastq_path is not None:
+        settings = fastq_settings or config.fastq or default_fastq_settings()
+        if settings.paired_end and fastq_r2_path is None:
+            raise ConfigError("Paired-end FASTQ requires both R1 and R2 outputs")
+        if not settings.paired_end and fastq_r2_path is not None:
+            raise ConfigError("FASTQ R2 output requires paired_end=true")
+        if not config.sequence_type.nucleic:
+            raise ConfigError("FASTQ generation is only supported for DNA or RNA")
+
     service = GenerationService(config, seed=seed)
-    if fasta_path is None:
-        result = service.generate(progress=progress)
-    else:
-        with text_writer(fasta_path) as file:
-            def write_record(record: SequenceRecord) -> None:
-                file.write(
+    specs = {spec.base_id: spec for spec in config.sequences}
+    fastq_generator = (
+        FastqReadGenerator(settings, config.sequence_type)
+        if settings is not None
+        else None
+    )
+
+    with ExitStack() as stack:
+        fasta_file = (
+            stack.enter_context(text_writer(fasta_path))
+            if fasta_path is not None
+            else None
+        )
+        fastq_writer = (
+            stack.enter_context(FastqOutput(Path(fastq_path), settings))
+            if fastq_path is not None and settings is not None
+            else None
+        )
+        fastq_r2_writer = (
+            stack.enter_context(FastqOutput(Path(fastq_r2_path), settings))
+            if fastq_r2_path is not None and settings is not None
+            else None
+        )
+
+        def write_record(record: SequenceRecord) -> None:
+            if fasta_file is not None:
+                fasta_file.write(
                     format_fasta_record(
                         record,
                         padding=config.id_padding,
                         wrap=config.seq_wrap,
                     )
                 )
+            if (
+                fastq_writer is not None
+                and fastq_generator is not None
+                and settings is not None
+            ):
+                read_rng = batch_rng(
+                    service.seed,
+                    f"fastq:{record.base_id}:{record.index}",
+                )
+                reads = fastq_generator.reads(
+                    record.sequence,
+                    sequence_id(record.base_id, record.index, config.id_padding),
+                    f"[length={len(record.sequence)}]",
+                    specs[record.base_id].proportion,
+                    read_rng,
+                )
+                for read in reads:
+                    if read.read_number == 2:
+                        if fastq_r2_writer is None:
+                            raise ConfigError("Missing FASTQ R2 writer")
+                        fastq_r2_writer.write(read)
+                    else:
+                        fastq_writer.write(read)
 
-            result = service.generate(on_record=write_record, progress=progress)
+        has_output = any(
+            output is not None
+            for output in (fasta_file, fastq_writer, fastq_r2_writer)
+        )
+        result = service.generate(
+            on_record=write_record if has_output else None,
+            progress=progress,
+        )
 
-    if report_path is not None:
-        write_lines(format_report(result), report_path)
-    if config_path is not None:
-        write_config(config, config_path)
+        if report_path is not None:
+            write_lines(format_report(result), report_path)
+        if config_path is not None:
+            write_config(config, config_path)
     return result
