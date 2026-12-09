@@ -142,3 +142,74 @@ def test_fastq_record_length_mismatch():
     record = FastqRecord("id", "ACGT", (30, 30), "desc")
     with pytest.raises(OutputError):
         format_fastq_record(record)
+
+def test_single_end_read_through_adapter():
+    settings = FastqSettings(read_length=10, adapter_3prime="AGATCGGAAG")
+    generator = FastqReadGenerator(settings, DNA)
+    reads = list(
+        generator.reads("ACGTACGT", "id", "desc", COMPOSITION, random.Random(7))
+    )
+    assert len(reads) == 1
+    assert reads[0].sequence == "ACGTACGTAG"
+    assert len(reads[0].quality_scores) == 10
+    assert "[adapter_readthrough=true]" in reads[0].description
+    assert "[cycles=10]" in reads[0].description
+
+
+def test_adapter_must_cover_remaining_cycles():
+    settings = FastqSettings(read_length=12, adapter_3prime="AG")
+    generator = FastqReadGenerator(settings, DNA)
+    with pytest.raises(GenerationError, match="too short"):
+        list(generator.reads("ACGTACGT", "id", "", COMPOSITION, random.Random(8)))
+
+
+def test_paired_read_through_uses_reverse_complement_adapter():
+    settings = FastqSettings(
+        read_length=10,
+        paired_end=True,
+        insert_size=InsertSize(6, 6, 6),
+        adapter_3prime="AGATCGGAAG",
+    )
+    generator = FastqReadGenerator(settings, DNA)
+    reads = list(
+        generator.reads("ACGTAC", "id", "desc", COMPOSITION, random.Random(9))
+    )
+    assert len(reads) == 2
+    assert reads[0].sequence == "ACGTACAGAT"
+    assert reads[1].sequence == "GTACGTCTTC"
+    assert len(reads[0].quality_scores) == 10
+    assert len(reads[1].quality_scores) == 10
+
+
+def test_adapter_is_not_mutated_by_simulated_errors():
+    settings = FastqSettings(
+        read_length=10,
+        adapter_3prime="AGAT",
+        quality=QualitySettings(mode="constant", value=0),
+        simulate_errors=True,
+    )
+    generator = FastqReadGenerator(settings, DNA)
+    reads = list(
+        generator.reads("ACGTACGT", "id", "", COMPOSITION, random.Random(10))
+    )
+    assert reads[0].sequence[-2:] == "AG"
+    assert reads[0].sequence[:8] != "ACGTACGT"
+
+
+def test_cycles_alias_and_conflict():
+    settings = parse_fastq_settings({"cycles": 5}, sequence_type=DNA)
+    assert settings is not None
+    assert settings.cycles == 5
+    with pytest.raises(ConfigError, match="must match"):
+        parse_fastq_settings(
+            {"cycles": 5, "read_length": 6},
+            sequence_type=DNA,
+        )
+
+
+def test_adapter_requires_cycles():
+    with pytest.raises(ConfigError, match="cycles"):
+        parse_fastq_settings(
+            {"adapter_3prime": "AGAT"},
+            sequence_type=DNA,
+        )

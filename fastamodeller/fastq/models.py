@@ -32,6 +32,11 @@ class FastqSettings:
     pairs_per_sequence: int = 1
     simulate_errors: bool = False
     encoding: str = "phred+33"
+    adapter_3prime: str | None = None
+
+    @property
+    def cycles(self) -> int | None:
+        return self.read_length
 
     @property
     def quality_offset(self) -> int:
@@ -54,7 +59,7 @@ class FastqSettings:
 
         result: dict[str, object] = {
             "quality": quality,
-            "read_length": self.read_length,
+            "cycles": self.read_length,
             "paired_end": self.paired_end,
             "pairs_per_sequence": self.pairs_per_sequence,
             "simulate_errors": self.simulate_errors,
@@ -66,6 +71,8 @@ class FastqSettings:
                 "max": self.insert_size.maximum,
                 "mean": self.insert_size.mean,
             }
+        if self.adapter_3prime is not None:
+            result["adapter_3prime"] = self.adapter_3prime
         return result
 
 

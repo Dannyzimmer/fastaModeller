@@ -30,7 +30,8 @@ small Python library.
   positions.
 - Per-group gapped FASTA output and tabular alignment reports with target and
   observed metrics.
-- Single-end and paired-end FASTQ output with configurable quality profiles.
+- Single-end and paired-end FASTQ output with configurable quality profiles,
+  sequencing cycles and 3-prime adapter read-through.
 
 ## Installation
 
@@ -405,24 +406,30 @@ Configure FASTQ generation with a `fastq` block:
 {
   "fastq": {
     "quality": {"mode": "constant", "value": 30},
-    "read_length": null,
+    "cycles": null,
     "paired_end": false,
     "pairs_per_sequence": 1,
+    "adapter_3prime": null,
     "simulate_errors": false,
     "encoding": "phred+33"
   }
 }
 ```
 
-- `read_length: null` writes one read per generated sequence.
-- A positive `read_length` splits single-end sequences into reads of that size.
-- For paired-end, `read_length` is required; `insert_size` supports `min`,
-  `max` and `mean`, and `pairs_per_sequence` controls how many pairs are emitted
-  per source sequence.
+- `cycles: null` writes one read per generated sequence.
+- A positive `cycles` splits single-end sequences into reads of that size;
+  `read_length` remains accepted as a compatibility alias.
+- For paired-end, `cycles` is required; `insert_size` supports `min`, `max`
+  and `mean`, and `pairs_per_sequence` controls how many pairs are emitted per
+  source sequence.
 - `R2` is the reverse complement of the fragment end.
+- `adapter_3prime` enables Illumina-style read-through: short inserts are
+  completed with the adapter up to `cycles`; R2 uses the reverse-complement of
+  the adapter.
 - Quality modes: `constant`, `profile`, `uniform` and `normal`.
-- `simulate_errors: true` applies quality-driven errors only to FASTQ. A
-  warning is printed; FASTA, genome and aligned outputs remain error-free.
+- `simulate_errors: true` applies quality-driven errors only to the biological
+  insert. The adapter remains intact. A warning is printed; FASTA, genome and
+  aligned outputs remain error-free.
 - `.fastq.gz` outputs are gzip-compressed and written atomically.
 
 The standalone `fastq` command supports `--molecule dna|rna`, `--r2-out` and

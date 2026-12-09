@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..config.alphabets import SequenceType
 from ..config.parsing import as_float, as_int, as_mapping, as_sequence
 from ..errors import ConfigError
 from .models import FastqSettings, InsertSize, QualitySettings
@@ -106,7 +107,9 @@ def _parse_quality(raw: Any, maximum: int) -> QualitySettings:
     )
 
 
-def parse_fastq_settings(raw: Any) -> FastqSettings | None:
+def parse_fastq_settings(
+    raw: Any, sequence_type: SequenceType | None = None
+) -> FastqSettings | None:
     if raw is None:
         return None
     mapping = as_mapping(raw, "fastq")
@@ -114,10 +117,21 @@ def parse_fastq_settings(raw: Any) -> FastqSettings | None:
     maximum = _quality_max(encoding)
     quality = _parse_quality(mapping.get("quality"), maximum)
     read_length_raw = mapping.get("read_length")
+    cycles_raw = mapping.get("cycles")
+    read_length_present = read_length_raw is not None and read_length_raw is not False
+    cycles_present = cycles_raw is not None and cycles_raw is not False
+    if (
+        read_length_present
+        and cycles_present
+        and as_int(read_length_raw, "fastq.read_length", minimum=1)
+        != as_int(cycles_raw, "fastq.cycles", minimum=1)
+    ):
+        raise ConfigError("'fastq.read_length' and 'fastq.cycles' must match")
+    length_raw = cycles_raw if cycles_present else read_length_raw
     read_length = (
-        None
-        if read_length_raw is None or read_length_raw is False
-        else as_int(read_length_raw, "fastq.read_length", minimum=1)
+        as_int(length_raw, "fastq.cycles", minimum=1)
+        if length_raw is not None and length_raw is not False
+        else None
     )
     paired_end = _as_bool(mapping.get("paired_end", False), "fastq.paired_end")
     pairs_per_sequence = as_int(
@@ -164,11 +178,30 @@ def parse_fastq_settings(raw: Any) -> FastqSettings | None:
                 raise ConfigError(
                     "'fastq.insert_size' must satisfy min <= mean <= max"
                 )
-            if minimum < read_length:
+            has_adapter = bool(
+                mapping.get("adapter_3prime") is not None
+                and str(mapping.get("adapter_3prime")).strip()
+            )
+            if minimum < read_length and not has_adapter:
                 raise ConfigError(
-                    "'fastq.insert_size.min' cannot be lower than read_length"
+                    "'fastq.insert_size.min' cannot be lower than read_length "
+                    "unless adapter_3prime is configured"
                 )
             insert_size = InsertSize(minimum=minimum, maximum=top, mean=mean)
+
+    adapter_raw = mapping.get("adapter_3prime")
+    adapter = None
+    if adapter_raw is not None and str(adapter_raw).strip():
+        if read_length is None:
+            raise ConfigError("'fastq.cycles' is required when adapter_3prime is used")
+        adapter = str(adapter_raw)
+        if sequence_type is not None:
+            adapter = sequence_type.normalize(adapter)
+            sequence_type.validate(adapter, context="fastq.adapter_3prime")
+        else:
+            adapter = adapter.upper()
+        if not adapter:
+            raise ConfigError("'fastq.adapter_3prime' cannot be empty")
 
     return FastqSettings(
         quality=quality,
@@ -178,4 +211,5 @@ def parse_fastq_settings(raw: Any) -> FastqSettings | None:
         pairs_per_sequence=pairs_per_sequence,
         simulate_errors=simulate_errors,
         encoding=encoding,
+        adapter_3prime=adapter,
     )

@@ -316,7 +316,8 @@ def fastq_command(
 ) -> None:
     """Convert FASTA records to single-end or paired-end FASTQ."""
     try:
-        settings = _load_fastq_settings(fastq_config)
+        sequence_type = get_sequence_type(molecule)
+        settings = _load_fastq_settings(fastq_config, sequence_type)
         if settings.paired_end and r2_out is None:
             raise ConfigError("Paired-end FASTQ requires --r2-out")
         if not settings.paired_end and r2_out is not None:
@@ -327,7 +328,6 @@ def fastq_command(
             raise ConfigError("FASTQ R2 output cannot overwrite the input FASTA")
         if r2_out is not None and r2_out == output:
             raise ConfigError("FASTQ R1 and R2 outputs must be different files")
-        sequence_type = get_sequence_type(molecule)
         generator = FastqReadGenerator(settings, sequence_type)
         composition = Composition(sequence_type.default_weights())
         selected_seed = resolve_seed(seed, None)
@@ -394,7 +394,7 @@ def _progress_callback(enabled: bool):
     return report
 
 
-def _load_fastq_settings(path: Path | None) -> FastqSettings:
+def _load_fastq_settings(path: Path | None, sequence_type) -> FastqSettings:
     if path is None:
         return default_fastq_settings()
     try:
@@ -408,7 +408,7 @@ def _load_fastq_settings(path: Path | None) -> FastqSettings:
         raise ConfigError(f"Could not read FASTQ config '{path}': {exc}") from exc
     if isinstance(raw, dict) and "fastq" in raw:
         raw = raw["fastq"]
-    settings = parse_fastq_settings(raw)
+    settings = parse_fastq_settings(raw, sequence_type)
     if settings is None:
         return default_fastq_settings()
     return settings

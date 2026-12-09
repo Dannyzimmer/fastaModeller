@@ -137,7 +137,7 @@ def parse_config(raw: Any) -> Config:
     id_padding = as_int(mapping.get("id_padding", 4), "id_padding", minimum=0)
     seq_wrap = parse_seq_wrap(mapping.get("seq_wrap", 70))
     seed = parse_seed(mapping.get("seed", False))
-    fastq = parse_fastq_settings(mapping.get("fastq"))
+    fastq = parse_fastq_settings(mapping.get("fastq"), sequence_type)
 
     sequences_raw = as_sequence(require(mapping, "sequences", "configuration"), "sequences")
     if not sequences_raw:

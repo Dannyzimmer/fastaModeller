@@ -202,7 +202,7 @@ def parse_alignment_config(raw: Any, *, base_dir: Path | None = None) -> Alignme
     mapping = as_mapping(raw, "configuration")
     sequence_type = get_sequence_type(mapping.get("molecule", "dna"))
     seed = parse_seed(mapping.get("seed", False))
-    fastq = parse_fastq_settings(mapping.get("fastq"))
+    fastq = parse_fastq_settings(mapping.get("fastq"), sequence_type)
     id_padding = as_int(mapping.get("id_padding", 4), "id_padding", minimum=0)
     seq_wrap = parse_seq_wrap(mapping.get("seq_wrap", 70))
     base_directory = base_dir or Path.cwd()
