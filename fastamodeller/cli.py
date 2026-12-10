@@ -206,6 +206,16 @@ def catalog(genome: Path, as_json: bool) -> None:
     help="Omit the reference row from aligned FASTA files.",
 )
 @click.option(
+    "--gff-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write GFF3 annotations for alignment group loci.",
+)
+@click.option(
+    "--gtf-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write GTF annotations for alignment group loci.",
+)
+@click.option(
     "--fastq-out",
     type=click.Path(dir_okay=False, path_type=Path),
     help="Write single-end or paired-end R1 query reads to this FASTQ file.",
@@ -226,6 +236,8 @@ def alignments(
     aligned_dir: Path | None,
     report: Path | None,
     no_reference: bool,
+    gff_out: Path | None,
+    gtf_out: Path | None,
     fastq_out: Path | None,
     fastq_r2_out: Path | None,
     seed: int | None,
@@ -267,6 +279,8 @@ def alignments(
             fastq_output=fastq_out,
             fastq_r2_output=fastq_r2_out,
             fastq_settings=fastq_settings,
+            gff_output=gff_out,
+            gtf_output=gtf_out,
             include_reference=not no_reference,
             progress=alignment_callback,
         )

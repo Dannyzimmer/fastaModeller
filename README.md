@@ -32,6 +32,7 @@ small Python library.
   observed metrics.
 - Single-end and paired-end FASTQ output with configurable quality profiles,
   sequencing cycles and 3-prime adapter read-through.
+- GFF3 and GTF annotation output for alignment group loci.
 
 ## Installation
 
@@ -435,6 +436,33 @@ Configure FASTQ generation with a `fastq` block:
 The standalone `fastq` command supports `--molecule dna|rna`, `--r2-out` and
 `--fastq-config`.
 
+## GFF3 and GTF annotations
+
+`alignments` can write annotations for the reference loci used by each
+alignment group:
+
+```bash
+fastamodeller alignments config.json \
+  --genome-out genome.fa \
+  --sequences-out queries.fa \
+  --gff-out annotations.gff3 \
+  --gtf-out annotations.gtf
+```
+
+Each alignment group is represented as one gene model:
+
+- `gene`
+- `mRNA` (GFF3) or `transcript` (GTF)
+- `exon`
+
+Features use the reference locus coordinates from the alignment configuration,
+`source=fastaModeller`, strand `+`, and target metrics in the attributes.
+GFF3 includes `##sequence-region` entries for every contig in the genome.
+GTF uses `gene_id`, `transcript_id` and `exon_number` attributes.
+
+Annotations work with generated genomes and with `--genome-input`. The
+`generate` command does not write annotations; it has no alignment groups.
+
 ## Architecture
 
 ```text
@@ -443,6 +471,7 @@ fastamodeller/
   generation/  # RNG, mutation, repeats, inserts, assembly, service
   alignment/   # FASTA catalog/streaming, loci, gaps, variation, rows, report
   fastq/       # quality models, error simulation and FASTQ writers
+  annotation/  # GFF3/GTF models, builders and writers
   reporting/   # incremental statistics and text formatting
   output/      # atomic FASTA/report/config writers
   cli.py       # Click commands

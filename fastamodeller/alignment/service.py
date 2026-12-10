@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from ..annotation.builder import build_group_features
+from ..annotation.gff3 import write_gff3
+from ..annotation.gtf import write_gtf
+from ..annotation.models import AnnotationFeature
 from ..errors import ConfigError
 from ..fastq.models import FastqSettings, default_fastq_settings
 from ..fastq.service import FastqReadGenerator
@@ -50,6 +54,8 @@ class AlignmentResult:
     report_path: Path | None
     fastq_path: Path | None
     fastq_r2_path: Path | None
+    gff_path: Path | None
+    gtf_path: Path | None
     total_sequences: int
 
 
@@ -71,6 +77,8 @@ class AlignmentService:
         fastq_output: Path | None = None,
         fastq_r2_output: Path | None = None,
         fastq_settings: FastqSettings | None = None,
+        gff_output: Path | None = None,
+        gtf_output: Path | None = None,
         include_reference: bool = True,
         progress: ProgressCallback | None = None,
     ) -> AlignmentResult:
@@ -106,7 +114,25 @@ class AlignmentService:
                 raise ConfigError("The aligned directory cannot be the genome output")
             if genome_output is not None and aligned_dir == genome_output:
                 raise ConfigError("The aligned directory cannot be the genome output")
+        if gff_output is not None and gtf_output is not None and gff_output == gtf_output:
+            raise ConfigError("GFF3 and GTF outputs must be different files")
+        for path, label in ((gff_output, "GFF3"), (gtf_output, "GTF")):
+            if path is None:
+                continue
+            if path == source_path:
+                raise ConfigError(f"{label} output cannot overwrite the genome input")
+            if isinstance(sequences_output, Path) and path == sequences_output:
+                raise ConfigError(f"{label} output cannot overwrite the sequences output")
+            if isinstance(report_path, Path) and path == report_path:
+                raise ConfigError(f"{label} output cannot overwrite the report")
+            if fastq_output is not None and path == fastq_output:
+                raise ConfigError(f"{label} output cannot overwrite FASTQ R1")
+            if fastq_r2_output is not None and path == fastq_r2_output:
+                raise ConfigError(f"{label} output cannot overwrite FASTQ R2")
+            if genome_output is not None and path == genome_output:
+                raise ConfigError(f"{label} output cannot overwrite the genome output")
 
+        annotation_features: list[AnnotationFeature] = []
         fastq_writer = None
         fastq_r2_writer = None
         fastq_generator = None
@@ -307,6 +333,10 @@ class AlignmentService:
                         progress(done, total)
 
                 group_region = region_by_group[group.group_id]
+                if gff_output is not None or gtf_output is not None:
+                    annotation_features.extend(
+                        build_group_features(group, group_region)
+                    )
                 if staging_dir is not None and aligned_dir is not None:
                     filename = self._aligned_filename(
                         group_indexes[group.group_id],
@@ -377,6 +407,11 @@ class AlignmentService:
                     report_path,
                 )
 
+            if gff_output is not None:
+                write_gff3(gff_output, annotation_features, catalog)
+            if gtf_output is not None:
+                write_gtf(gtf_output, annotation_features, catalog)
+
             if staging_dir is not None:
                 for staged_path, final_path in aligned_files:
                     os.replace(staged_path, final_path)
@@ -414,6 +449,8 @@ class AlignmentService:
             report_path=report_path if isinstance(report_path, Path) else None,
             fastq_path=fastq_output,
             fastq_r2_path=fastq_r2_output,
+            gff_path=gff_output,
+            gtf_path=gtf_output,
             total_sequences=total,
         )
 
@@ -522,6 +559,8 @@ def generate_alignments(
     fastq_output: Path | None = None,
     fastq_r2_output: Path | None = None,
     fastq_settings: FastqSettings | None = None,
+    gff_output: Path | None = None,
+    gtf_output: Path | None = None,
     include_reference: bool = True,
     progress: ProgressCallback | None = None,
 ) -> AlignmentResult:
@@ -534,6 +573,8 @@ def generate_alignments(
         fastq_output=fastq_output,
         fastq_r2_output=fastq_r2_output,
         fastq_settings=fastq_settings,
+        gff_output=gff_output,
+        gtf_output=gtf_output,
         include_reference=include_reference,
         progress=progress,
     )
