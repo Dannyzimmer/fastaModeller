@@ -32,7 +32,8 @@ small Python library.
   observed metrics.
 - Single-end and paired-end FASTQ output with configurable quality profiles,
   sequencing cycles and 3-prime adapter read-through.
-- GFF3 and GTF annotation output for alignment group loci.
+- GFF3 and GTF annotation output for alignment group loci, including a
+  sample-independent `annotate` command.
 
 ## Installation
 
@@ -462,6 +463,29 @@ GTF uses `gene_id`, `transcript_id` and `exon_number` attributes.
 
 Annotations work with generated genomes and with `--genome-input`. The
 `generate` command does not write annotations; it has no alignment groups.
+
+### Reference-only annotations
+
+`annotate` writes annotations for every configured group without generating
+queries, FASTA sequences or FASTQ:
+
+```bash
+fastamodeller annotate config.json \
+  --genome-input genome.fa \
+  --gff-out reference.gff3 \
+  --gtf-out reference.gtf
+```
+
+If the configuration contains a FASTA genome, `--genome-input` can be omitted:
+
+```json
+"genome": {"source": "fasta", "path": "genome.fa"}
+```
+
+The reference annotation contains gene/transcript/exon features with only
+`group` and `locus` attributes. It does not include sample counts or simulation
+metrics. Random loci use the same seed logic as `alignments`; use `--seed` to
+reproduce them across runs.
 
 ## Architecture
 

@@ -15,10 +15,10 @@ class AnnotationFeature:
     end: int
     group_id: str
     locus: str
-    n_queries: int
-    identity_target: float
-    gap_rate_target: float
-    variable_positions_target: float
+    n_queries: int | None = None
+    identity_target: float | None = None
+    gap_rate_target: float | None = None
+    variable_positions_target: float | None = None
     source: str = "fastaModeller"
     score: str = "."
     strand: str = "+"

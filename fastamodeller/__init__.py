@@ -1,6 +1,6 @@
 """fastaModeller: random FASTA sequence generation from JSON configuration."""
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 
 from .alignment import (  # noqa: E402
     AlignmentConfig,
@@ -9,6 +9,7 @@ from .alignment import (  # noqa: E402
     AlignmentService,
     generate_alignments,
 )
+from .annotation.service import AnnotationResult, AnnotationService  # noqa: E402
 from .config import (  # noqa: E402
     Composition,
     Config,
@@ -39,6 +40,8 @@ __all__ = [
     "AlignmentConfigLoader",
     "AlignmentResult",
     "AlignmentService",
+    "AnnotationResult",
+    "AnnotationService",
     "Composition",
     "Config",
     "ConfigError",

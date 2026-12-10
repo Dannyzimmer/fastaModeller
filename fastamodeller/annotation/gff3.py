@@ -25,11 +25,17 @@ def _attributes(feature: AnnotationFeature) -> str:
             "Name": group_id,
             "group": group_id,
             "locus": feature.locus,
-            "n_queries": feature.n_queries,
-            "identity_target": f"{feature.identity_target:.4f}",
-            "gap_rate_target": f"{feature.gap_rate_target:.4f}",
-            "variable_positions_target": f"{feature.variable_positions_target:.4f}",
         }
+        if feature.n_queries is not None:
+            values["n_queries"] = str(feature.n_queries)
+        if feature.identity_target is not None:
+            values["identity_target"] = f"{feature.identity_target:.4f}"
+        if feature.gap_rate_target is not None:
+            values["gap_rate_target"] = f"{feature.gap_rate_target:.4f}"
+        if feature.variable_positions_target is not None:
+            values["variable_positions_target"] = (
+                f"{feature.variable_positions_target:.4f}"
+            )
     elif feature.feature_type == "transcript":
         values = {
             "ID": f"transcript:{group_id}",

@@ -10,7 +10,10 @@ _FEATURE_TYPES = ("gene", "transcript", "exon")
 
 
 def build_group_features(
-    group: GroupSpec, region: GroupRegion
+    group: GroupSpec,
+    region: GroupRegion,
+    *,
+    include_sample_metadata: bool = True,
 ) -> tuple[AnnotationFeature, ...]:
     """Create gene, transcript and exon features for one alignment group."""
     locus = f"{region.contig}:{region.start + 1}-{region.end}"
@@ -24,10 +27,12 @@ def build_group_features(
             end=end,
             group_id=group.group_id,
             locus=locus,
-            n_queries=group.count,
-            identity_target=group.identity,
-            gap_rate_target=group.gap_rate,
-            variable_positions_target=group.variable_positions,
+            n_queries=group.count if include_sample_metadata else None,
+            identity_target=group.identity if include_sample_metadata else None,
+            gap_rate_target=group.gap_rate if include_sample_metadata else None,
+            variable_positions_target=(
+                group.variable_positions if include_sample_metadata else None
+            ),
         )
         for feature_type in _FEATURE_TYPES
     )

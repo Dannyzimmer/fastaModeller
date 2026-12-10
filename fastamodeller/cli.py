@@ -16,6 +16,7 @@ from .alignment.fasta_catalog import FastaCatalog
 from .alignment.fasta_stream import iter_fasta_records
 from .alignment.loader import AlignmentConfigLoader
 from .alignment.service import generate_alignments
+from .annotation.service import AnnotationService
 from .config.alphabets import get_sequence_type
 from .config.composition import Composition
 from .config.loader import ConfigLoader
@@ -302,6 +303,59 @@ def validate_alignments(config_path: TextIO) -> None:
         f"Alignment configuration is valid: molecule={config.molecule}, "
         f"groups={len(config.groups)}, sequences={config.total_sequences}"
     )
+
+
+@cli.command("annotate")
+@click.argument("config_path", type=click.File("r", encoding="utf-8"))
+@click.option(
+    "--genome-input",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Genome/proteome FASTA. Defaults to config.genome.path when source=fasta.",
+)
+@click.option(
+    "--gff-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write reference GFF3 annotations.",
+)
+@click.option(
+    "--gtf-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write reference GTF annotations.",
+)
+@click.option("-s", "--seed", type=int, default=None, help="Override the configuration seed.")
+@click.option("-q", "--quiet", is_flag=True, default=False, help="Do not print the seed notice.")
+def annotate(
+    config_path: TextIO,
+    genome_input: Path | None,
+    gff_out: Path | None,
+    gtf_out: Path | None,
+    seed: int | None,
+    quiet: bool,
+) -> None:
+    """Write reference GFF3/GTF annotations without generating queries."""
+    if gff_out is None and gtf_out is None:
+        raise click.UsageError("At least one of --gff-out or --gtf-out is required")
+    try:
+        config = AlignmentConfigLoader(config_path).load()
+        genome_path = genome_input
+        if genome_path is None:
+            if (
+                config.genome is None
+                or config.genome.generated
+                or config.genome.path is None
+            ):
+                raise ConfigError(
+                    "annotate requires --genome-input or a genome.path in the config"
+                )
+            genome_path = config.genome.path
+        result = AnnotationService(config, genome_path, seed=seed).annotate(
+            gff_output=gff_out,
+            gtf_output=gtf_out,
+        )
+    except FastaModellerError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not quiet:
+        click.echo(f"Seed: {result.seed}", err=True)
 
 
 @cli.command("fastq")

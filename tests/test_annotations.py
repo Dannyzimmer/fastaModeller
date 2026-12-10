@@ -1,6 +1,9 @@
 from pathlib import Path
 
+from click.testing import CliRunner
+
 from fastamodeller.alignment import AlignmentConfigLoader, generate_alignments
+from fastamodeller.cli import cli
 
 
 def write_genome(path: Path) -> None:
@@ -97,3 +100,78 @@ def test_same_annotation_path_is_rejected(tmp_path):
         assert "different" in str(exc)
     else:
         raise AssertionError("Expected an error for identical GFF/GTF paths")
+
+def test_annotate_reference_only(tmp_path):
+    genome = tmp_path / "genome.fa"
+    write_genome(genome)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(__import__("json").dumps(make_config()), encoding="utf-8")
+    gff = tmp_path / "reference.gff3"
+    gtf = tmp_path / "reference.gtf"
+    result = CliRunner().invoke(
+        cli,
+        [
+            "annotate",
+            str(config_path),
+            "--genome-input",
+            str(genome),
+            "--gff-out",
+            str(gff),
+            "--gtf-out",
+            str(gtf),
+            "-q",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    gff_text = gff.read_text(encoding="utf-8")
+    gtf_text = gtf.read_text(encoding="utf-8")
+    assert "##sequence-region chr2 1 48" in gff_text
+    assert "n_queries" not in gff_text
+    assert "identity_target" not in gff_text
+    assert "n_queries" not in gtf_text
+    assert "identity_target" not in gtf_text
+    assert not (tmp_path / "queries.fa").exists()
+
+
+def test_annotate_uses_config_genome_path(tmp_path):
+    genome = tmp_path / "genome.fa"
+    write_genome(genome)
+    config = make_config()
+    config["genome"] = {"source": "fasta", "path": "genome.fa"}
+    config_path = tmp_path / "config.json"
+    config_path.write_text(__import__("json").dumps(config), encoding="utf-8")
+    output = tmp_path / "reference.gff3"
+    result = CliRunner().invoke(
+        cli,
+        ["annotate", str(config_path), "--gff-out", str(output), "-q"],
+    )
+    assert result.exit_code == 0, result.output
+    assert output.exists()
+
+
+def test_annotate_rejects_generated_genome(tmp_path):
+    config = make_config()
+    config["genome"] = {
+        "source": "generate",
+        "sequences": [{"base_id": "chr", "generate": 1, "min_len": 10, "max_len": 10}],
+    }
+    config_path = tmp_path / "config.json"
+    config_path.write_text(__import__("json").dumps(config), encoding="utf-8")
+    result = CliRunner().invoke(
+        cli,
+        ["annotate", str(config_path), "--gff-out", str(tmp_path / "out.gff3")],
+    )
+    assert result.exit_code == 1
+    assert "requires" in result.stderr
+
+
+def test_annotate_requires_an_output(tmp_path):
+    genome = tmp_path / "genome.fa"
+    write_genome(genome)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(__import__("json").dumps(make_config()), encoding="utf-8")
+    result = CliRunner().invoke(
+        cli,
+        ["annotate", str(config_path), "--genome-input", str(genome)],
+    )
+    assert result.exit_code == 2

@@ -43,8 +43,13 @@ class AlignmentConfigLoader:
                 raise ConfigError(f"Could not read configuration file '{path}': {exc}") from exc
         if hasattr(source, "read"):
             name = getattr(source, "name", "<stdin>")
+            base_dir = (
+                Path(name).resolve().parent
+                if isinstance(name, str) and name not in {"<stdin>", "-"}
+                else Path.cwd()
+            )
             try:
-                return json.load(source), Path.cwd()
+                return json.load(source), base_dir
             except json.JSONDecodeError as exc:
                 raise ConfigError(
                     f"Invalid JSON in '{name}' at line {exc.lineno}, column {exc.colno}: "
